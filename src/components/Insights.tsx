@@ -279,7 +279,8 @@ const Insights: React.FC = () => {
     setError(false);
     try {
       const [infRes, brandRes] = await Promise.all([
-        collabs.get('/admin/influencers/list?limit=2000&page=1'),
+        // lite=1: only the fields this page reads (full list timed out, 504).
+        collabs.get('/admin/influencers/list?limit=5000&page=1&lite=1'),
         collabs.get('/admin/brands/list?limit=2000&page=1'),
       ]);
       const rawInf = infRes.data?.data;

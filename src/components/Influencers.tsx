@@ -373,6 +373,7 @@ const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
     case 'Re-review':
       bg = 'rgba(245,158,11,0.15)'; color = '#f59e0b'; break;
     case 'Declined':
+    case 'Deactivated':
       bg = 'rgba(239,68,68,0.15)'; color = '#ef4444'; break;
     case 'Inactive':
       bg = 'rgba(156,163,175,0.12)'; color = '#9ca3af'; break;
@@ -830,11 +831,11 @@ const Influencers: React.FC = () => {
               </div>
 
               <div>
-                <label style={labelStyle}>Active</label>
+                <label style={labelStyle}>Account</label>
                 <select className="inf-select" value={filters.is_active} onChange={e => handleFilterChange('is_active', e.target.value)} style={fieldStyle}>
                   <option value="">All</option>
-                  <option value="1">Yes</option>
-                  <option value="0">No</option>
+                  <option value="1">Active</option>
+                  <option value="0">Deactivated</option>
                 </select>
               </div>
 
@@ -976,6 +977,7 @@ const Influencers: React.FC = () => {
                         <td style={{ padding: '12px 16px' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                             <StatusBadge status={approvalLabel(inf)} />
+                            {inf.is_active === false && <StatusBadge status="Deactivated" />}
                             <DeclineHistoryBadge inf={inf} />
                             <TrustLensFreshness inf={inf} />
                           </div>
@@ -1135,7 +1137,7 @@ const Influencers: React.FC = () => {
                       {/* Status chips */}
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         <StatusBadge status={inf.is_profile_completed ? 'Complete' : 'Incomplete'} />
-                        {!inf.is_active && <StatusBadge status="Inactive" />}
+                        {inf.is_active === false && <StatusBadge status="Deactivated" />}
                         <TrustLensFreshness inf={inf} />
                       </div>
                     </div>

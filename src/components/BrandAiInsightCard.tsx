@@ -43,6 +43,85 @@ function Chips({ items, prefix = '' }: { items?: string[]; prefix?: string }) {
   );
 }
 
+const pkt = (d?: string | null) =>
+  d ? `${new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} PKT` : '';
+
+const CARD_STATUS: Record<string, { label: string; color: string }> = {
+  ok: { label: 'Full card', color: '#34d399' },
+  thin: { label: 'Thin data: little to read', color: '#fbbf24' },
+  ai_failed: { label: 'AI step failed', color: '#f87171' },
+  invalid_output: { label: 'AI output invalid', color: '#f87171' },
+};
+
+// Matchmaking v3 brand card (CC Pixels brand_cards, built nightly). Shown at
+// the top of the card; the v1/v2 boxes below stay as they were.
+function BrandCardV3({ bc }: { bc?: any }) {
+  const wrap: React.CSSProperties = { ...box, background: 'rgba(99, 102, 241, 0.05)', border: '1px solid rgba(99, 102, 241, 0.2)', marginBottom: 16 };
+  if (!bc) {
+    return (
+      <div style={wrap}>
+        <div style={head}>Matchmaking v3: what the AI thinks this brand wants</div>
+        <div style={{ fontSize: 13, color: '#6b7280' }}>No v3 brand card yet (cards are built nightly).</div>
+      </div>
+    );
+  }
+  const st = CARD_STATUS[bc.status] || { label: bc.status ? String(bc.status).replace(/_/g, ' ') : 'Unknown', color: '#9ca3af' };
+  const cat = bc.category_corrected && bc.category_corrected !== bc.category_entered
+    ? `${bc.category_entered || 'None entered'} → ${bc.category_corrected} (AI corrected)`
+    : (bc.category_entered || bc.category_corrected || '');
+  const yn = (v?: string) => (v ? String(v).replace(/_/g, ' ') : '');
+  const igLine = bc.instagram_used ? `@${String(bc.instagram_used).replace(/^@+/, '')}${bc.instagram_is_this_brand ? ` · is this the brand? ${bc.instagram_is_this_brand}` : ''}` : (bc.instagram_is_this_brand && bc.instagram_is_this_brand !== 'unclear' ? `Is this the brand? ${bc.instagram_is_this_brand}` : '');
+  return (
+    <div style={wrap}>
+      <div style={head}>Matchmaking v3: what the AI thinks this brand wants</div>
+      <div style={{ fontSize: 12, marginBottom: 10, display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+        <span style={{ fontWeight: 600, color: st.color }}>{st.label}</span>
+        {bc.confidence && <span style={{ color: '#6b7280' }}>{bc.confidence} confidence</span>}
+        {bc.generated_at && <span style={{ color: '#6b7280' }}>Built {pkt(bc.generated_at)}</span>}
+      </div>
+      {bc.one_line && <div style={{ ...value, fontWeight: 600, color: '#f3f4f6' }}>{bc.one_line}</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '4px 16px' }}>
+        <div>
+          <Field k="Category" v={cat} />
+          <Field k="What they sell" v={bc.what_they_sell} />
+          <Field k="Price level" v={yn(bc.price_level)} />
+          <Field k="Real customer" v={bc.real_customer} />
+          <Field k="Account is" v={yn(bc.account_role)} />
+          <Field k="Instagram read" v={igLine} />
+        </div>
+        <div>
+          <Field k="Creator profile that fits" v={bc.creator_profile_that_fits} />
+          {bc.creator_niches?.length > 0 && (
+            <>
+              <div style={label}>Creator niches</div>
+              <div style={{ marginBottom: 8 }}>
+                {bc.creator_niches.map((n: any, i: number) => (
+                  <div key={i} style={{ fontSize: 13, color: '#e5e7eb', lineHeight: 1.45, marginBottom: 4 }}>
+                    <span style={{ fontWeight: 600 }}>{n.niche}</span>
+                    {n.sub_niches?.length ? <span style={{ color: '#9ca3af' }}>: {n.sub_niches.join(', ')}</span> : null}
+                    {n.why && <div style={{ fontSize: 12, color: '#6b7280' }}>{n.why}</div>}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <Field k="Creator type needed" v={bc.creator_type_needed?.label ? `${bc.creator_type_needed.label}${bc.creator_type_needed.reason ? `: ${bc.creator_type_needed.reason}` : ''}` : ''} />
+          <Field k="Faceless / AI creators" v={bc.wants_faceless || bc.wants_ai_creator ? `Faceless: ${yn(bc.wants_faceless) || 'unclear'} · AI creator: ${yn(bc.wants_ai_creator) || 'unclear'}` : ''} />
+          <Field k="Avoid" v={bc.avoid} />
+        </div>
+        <div>
+          <Field k="Visual style and tone" v={bc.visual_style_and_tone} />
+          <Field k="Language" v={bc.language} />
+          <Field k="Behaviour read" v={bc.behaviour_read} />
+          <Field k="Budget read" v={bc.budget_read} />
+          <Field k="Missing info" v={bc.missing_info} />
+          {bc.search_tags?.length > 0 && (<><div style={label}>Search tags</div><Chips items={bc.search_tags} /></>)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function BrandAiInsightCard({ brandId, card, sectionTitle }: { brandId: string; card: React.CSSProperties; sectionTitle: React.CSSProperties }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
@@ -63,6 +142,7 @@ export default function BrandAiInsightCard({ brandId, card, sectionTitle }: { br
       <p style={sectionTitle}>What our AI knows</p>
       {error ? <div style={{ fontSize: 13, color: '#f87171' }}>{error}</div> : !data ? <div style={{ fontSize: 13, color: '#6b7280' }}>Loading…</div> : (
         <>
+          <BrandCardV3 bc={data.brand_card} />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
             <div style={box}>
               <div style={head}>Website audit</div>

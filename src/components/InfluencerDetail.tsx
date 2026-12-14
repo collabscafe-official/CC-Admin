@@ -6,6 +6,7 @@ import PackagesSection from './PackagesSection';
 import ContentHighlights from './ContentHighlights';
 import FaqsSection from './FaqsSection';
 import TrustLensAdminPanel from './TrustLensAdminPanel';
+import CreatorAiCard from './CreatorAiCard';
 import { isTeamUser } from '../utils/role';
 import DeclineCreatorModal from './DeclineCreatorModal';
 import collabs from '../config/collabs';
@@ -372,6 +373,8 @@ const InfluencerDetail: React.FC = () => {
       </div>
 
       <PackagesSection packages={influencer?.pricings || []} />
+
+      {influencer?._id && <CreatorAiCard creatorId={influencer._id} />}
 
       {influencer?._id && <TrustLensAdminPanel identifier={influencer._id} />}
 

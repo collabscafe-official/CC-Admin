@@ -141,6 +141,10 @@ const fieldLabel: React.CSSProperties = {
   marginBottom: 4,
 };
 
+// "14 Dec 2026, 15:04 PKT" (admins and brands are mostly in Pakistan).
+const toPkt = (d: string | Date) =>
+  `${new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} PKT`;
+
 const fieldValue: React.CSSProperties = {
   fontSize: 14, color: '#e5e7eb',
 };
@@ -424,6 +428,8 @@ const BrandDetail: React.FC = () => {
             per-session: the immutable "where/how they signed up" snapshot, and
             the rolling behavior view that feeds the AI brand embedding. */}
         {(brand.signup_metadata?.ip
+          || brand.latest_session?.logged_in_at
+          || brand.last_seen_at
           || brand.first_touch?.source
           || brand.signup_metadata?.pre_signup_searches?.length
           || brand.signup_metadata?.pre_signup_viewed_creators?.length) && (
@@ -472,6 +478,35 @@ const BrandDetail: React.FC = () => {
                       <div style={{ color: '#6b7280', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={brand.signup_metadata.referrer}>
                         From: {brand.signup_metadata.referrer}
                       </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              {/* Last login: brand.latest_session, refreshed on every brand
+                  login (Backend-V2 utils/sessionSnapshot.js). last_seen_at is
+                  also moved by chat presence, so it can be newer. */}
+              {(brand.latest_session?.logged_in_at || brand.last_seen_at) && (
+                <div style={{ background: 'rgba(56, 189, 248, 0.05)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: 10, padding: 14 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10 }}>Last Login</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                    {brand.latest_session?.logged_in_at ? (
+                      <>
+                        <div style={{ color: '#e5e7eb', fontWeight: 600 }}>{toPkt(brand.latest_session.logged_in_at)}</div>
+                        <div style={{ color: '#9ca3af' }}>
+                          {[brand.latest_session.geo_city, brand.latest_session.geo_region, brand.latest_session.geo_country].filter(Boolean).join(', ') || 'Location unknown'}
+                        </div>
+                        <div style={{ color: '#9ca3af' }}>
+                          {brand.latest_session.device_type || '—'} · {brand.latest_session.browser_name || '—'} · {brand.latest_session.os_name || '—'}
+                        </div>
+                        {brand.latest_session.ip && (
+                          <div style={{ color: '#6b7280', fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>IP: {brand.latest_session.ip}</div>
+                        )}
+                      </>
+                    ) : (
+                      <div style={{ color: '#9ca3af' }}>No login details recorded yet.</div>
+                    )}
+                    {brand.last_seen_at && (!brand.latest_session?.logged_in_at || new Date(brand.last_seen_at).getTime() - new Date(brand.latest_session.logged_in_at).getTime() > 60000) && (
+                      <div style={{ color: '#6b7280', fontSize: 11 }}>Last seen: {toPkt(brand.last_seen_at)}</div>
                     )}
                   </div>
                 </div>

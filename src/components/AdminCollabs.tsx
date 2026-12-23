@@ -11,6 +11,7 @@ import collabs from '../config/collabs';
 interface Party { _id: string; name?: string; username?: string; email?: string; profile_image?: string }
 interface CollabRow {
     chat_id: string;
+    kind?: 'dm' | 'package';
     stage: 'request' | 'talking' | 'negotiating' | 'awaiting_payment' | 'paid' | 'closed';
     brand: Party | null;
     creator: Party | null;
@@ -170,9 +171,9 @@ const AdminCollabs: React.FC = () => {
                                         <td className="px-4 py-3"><span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${st.bg} ${st.text}`}>{st.label}</span></td>
                                         <td className="px-4 py-3">
                                             <div className="text-emerald-300 font-mono">{formatPKR(r.latest_offer.amount, r.latest_offer.currency)}</div>
-                                            <div className="text-[11px] text-gray-500 truncate max-w-[260px]">{r.latest_offer.deliverables_summary} · by {r.latest_offer.proposed_by === 'influencer' ? 'creator' : 'brand'}</div>
+                                            <div className="text-[11px] text-gray-500 truncate max-w-[260px]">{r.latest_offer.deliverables_summary} · {r.kind === 'package' ? 'package booking' : `by ${r.latest_offer.proposed_by === 'influencer' ? 'creator' : 'brand'}`}</div>
                                         </td>
-                                        <td className="px-4 py-3 text-right text-gray-300">{r.offers}{r.paid_orders ? <span className="text-emerald-400"> · {r.paid_orders} paid</span> : null}</td>
+                                        <td className="px-4 py-3 text-right text-gray-300">{r.kind === 'package' ? '—' : r.offers}{r.paid_orders ? <span className="text-emerald-400"> · {r.paid_orders} paid</span> : null}</td>
                                         <td className="px-4 py-3 text-gray-400 whitespace-nowrap">{formatDateTime(r.last_activity_at)}</td>
                                     </tr>
                                 );

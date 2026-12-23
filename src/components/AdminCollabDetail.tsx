@@ -31,7 +31,7 @@ interface OrderOut {
 }
 interface TimelineEvent { at: string; kind: string; actor: 'brand' | 'creator' | 'system'; text: string }
 interface Detail {
-    chat_id: string; stage: string; brand: Party | null; creator: Party | null;
+    chat_id: string; kind?: 'dm' | 'package'; stage: string; brand: Party | null; creator: Party | null;
     offers: Offer[]; orders: OrderOut[]; timeline: TimelineEvent[]; first_creator_reply_at?: string | null; chat_available: boolean;
 }
 
@@ -135,6 +135,9 @@ const AdminCollabDetail: React.FC = () => {
                     <div className="bg-dark-800 border border-dark-700 rounded-xl p-4">
                         <div className="text-sm font-bold text-white mb-3">Offers</div>
                         <div className="space-y-3">
+                            {d.kind === 'package' && d.offers.length === 0 && (
+                                <div className="text-xs text-gray-400">Package booking: the brand bought the creator's package directly, so there were no offers.</div>
+                            )}
                             {d.offers.map(o => (
                                 <div key={o._id} className="bg-dark-900/60 border border-dark-700 rounded-lg p-3">
                                     <div className="flex items-center justify-between text-[11px]">

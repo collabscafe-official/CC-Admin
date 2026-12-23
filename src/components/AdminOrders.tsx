@@ -256,8 +256,9 @@ const AdminOrders: React.FC = () => {
                 </span>
               </div>
 
-              {/* Creators (avatar stack) */}
-              <div className="flex items-center -space-x-2 mt-2 md:mt-0">
+              {/* Creators (avatar stack + first creator's name) */}
+              <div className="flex items-center gap-2 min-w-0 mt-2 md:mt-0">
+              <div className="flex items-center -space-x-2 flex-shrink-0">
                 {(o.creators || []).slice(0, 3).map((c, idx) => (
                   c?.profile_image ? (
                     <img
@@ -284,6 +285,18 @@ const AdminOrders: React.FC = () => {
                   </div>
                 )}
                 {o.creators_count === 0 && <span className="text-xs text-gray-500">—</span>}
+              </div>
+              {o.creators?.[0] && (
+                <div className="min-w-0 leading-tight">
+                  <div className="text-gray-200 text-xs font-semibold truncate">
+                    {o.creators[0].name || o.creators[0].username}
+                    {o.creators_count > 1 && <span className="text-gray-500 font-normal"> +{o.creators_count - 1}</span>}
+                  </div>
+                  {o.creators[0].username && (
+                    <div className="text-gray-500 text-[11px] truncate">@{o.creators[0].username}</div>
+                  )}
+                </div>
+              )}
               </div>
 
               {/* Items count */}

@@ -5,13 +5,16 @@
 // AdminOrderDetail, renders offer cards). Right: every offer with status and
 // the money breakdown, plus links to the paid orders.
 //
-// Data: POST /admin/collabs/get { chat_id }, POST /admin/chats/messages. Read-only.
+// Data: POST /admin/collabs/get { chat_id }, POST /admin/chats/messages.
+// Super admin only (hidden for team logins, and the server refuses them):
+// POST /admin/collabs/record-bank-transfer, POST /admin/collabs/extend-pay-by.
 
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import collabs from '../config/collabs';
 import { ChatHistoryViewer } from './AdminOrderDetail';
 import { STAGE_STYLES, formatPKR, formatDateTime } from './AdminCollabs';
+import { isTeamUser } from '../utils/role';
 
 interface Party { _id: string; name?: string; username?: string; email?: string; profile_image?: string; city?: string; country?: string; min_budget?: number | null }
 interface Offer {
@@ -54,6 +57,8 @@ const AdminCollabDetail: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
+    const [reloadKey, setReloadKey] = useState(0);
+
     useEffect(() => {
         let cancelled = false;
         (async () => {
@@ -68,7 +73,7 @@ const AdminCollabDetail: React.FC = () => {
             }
         })();
         return () => { cancelled = true; };
-    }, [chatId]);
+    }, [chatId, reloadKey]);
 
     if (loading) return <div className="text-gray-400 py-10 text-center">Loading…</div>;
     if (error || !d) return (
@@ -82,6 +87,7 @@ const AdminCollabDetail: React.FC = () => {
     const request = d.offers.find(o => o.is_request);
     const replyTime = hoursBetween(request?.created_at, d.first_creator_reply_at);
     const brandForChat = d.brand ? { _id: d.brand._id, brand_name: d.brand.name, email: d.brand.email, profile_image: d.brand.profile_image } : null;
+    const unpaidAccepted = d.offers.filter(o => o.status === 'accepted' && !o.order_id && o.payment_due?.amount);
     const creatorForChat = d.creator ? { _id: d.creator._id, name: d.creator.name, username: d.creator.username, profile_image: d.creator.profile_image } : undefined;
 
     return (
@@ -132,6 +138,9 @@ const AdminCollabDetail: React.FC = () => {
 
                 {/* Offers + money */}
                 <div className="space-y-4">
+                    {!isTeamUser() && unpaidAccepted.length > 0 && (
+                        <ManualPaymentPanel offers={unpaidAccepted} onDone={() => setReloadKey(k => k + 1)} />
+                    )}
                     <div className="bg-dark-800 border border-dark-700 rounded-xl p-4">
                         <div className="text-sm font-bold text-white mb-3">Offers</div>
                         <div className="space-y-3">
@@ -189,6 +198,92 @@ const AdminCollabDetail: React.FC = () => {
                     ))}
                 </div>
             </div>
+        </div>
+    );
+};
+
+// Super admin: record a brand's bank transfer for accepted, unpaid offers in
+// this collab (creates the paid order exactly like a PayFast payment), or give
+// the brand more days to pay. Hidden for team logins; the server refuses them too.
+const ManualPaymentPanel: React.FC<{ offers: Offer[]; onDone: () => void }> = ({ offers, onDone }) => {
+    const [selected, setSelected] = useState<string[]>(offers.map(o => o._id));
+    const [reference, setReference] = useState('');
+    const [amount, setAmount] = useState('');
+    const [receiptUrl, setReceiptUrl] = useState('');
+    const [note, setNote] = useState('');
+    const [days, setDays] = useState(3);
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+    const due = offers.filter(o => selected.includes(o._id)).reduce((s, o) => s + Number(o.payment_due?.amount || 0), 0);
+    const toggle = (id: string) => setSelected(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
+
+    const record = async () => {
+        setMsg(null);
+        if (!selected.length) return setMsg({ ok: false, text: 'Select at least one offer.' });
+        if (!reference.trim()) return setMsg({ ok: false, text: 'Enter the bank reference.' });
+        if (Number(amount) !== due) return setMsg({ ok: false, text: `Amount received must equal the total due (${formatPKR(due)}).` });
+        if (!window.confirm(`Mark ${selected.length} offer(s) as paid by bank transfer, ${formatPKR(due)}, reference ${reference.trim()}?\n\nThis creates the paid order and notifies the creator. It can't be undone from here.`)) return;
+        setBusy(true);
+        try {
+            const res = await collabs.post('/admin/collabs/record-bank-transfer', {
+                offer_ids: selected, reference: reference.trim(), amount_received: Number(amount),
+                receipt_url: receiptUrl.trim(), note: note.trim(),
+            });
+            setMsg({ ok: true, text: res?.data?.message || 'Recorded.' });
+            onDone();
+        } catch (err: any) {
+            setMsg({ ok: false, text: err?.response?.data?.message || 'Failed to record the payment.' });
+        } finally { setBusy(false); }
+    };
+
+    const extend = async () => {
+        setMsg(null);
+        if (!selected.length) return setMsg({ ok: false, text: 'Select at least one offer.' });
+        if (!window.confirm(`Give the brand ${days} more day(s) to pay for ${selected.length} offer(s)?`)) return;
+        setBusy(true);
+        try {
+            const res = await collabs.post('/admin/collabs/extend-pay-by', { offer_ids: selected, days });
+            setMsg({ ok: true, text: res?.data?.message || 'Extended.' });
+            onDone();
+        } catch (err: any) {
+            setMsg({ ok: false, text: err?.response?.data?.message || 'Failed to extend.' });
+        } finally { setBusy(false); }
+    };
+
+    const input = 'w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary';
+    return (
+        <div className="bg-dark-800 border border-amber-500/30 rounded-xl p-4 space-y-3">
+            <div>
+                <div className="text-sm font-bold text-white">Waiting for payment</div>
+                <div className="text-[11px] text-gray-400">Only record a transfer once the money is in the bank account.</div>
+            </div>
+            <div className="space-y-1.5">
+                {offers.map(o => (
+                    <label key={o._id} className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                        <input type="checkbox" checked={selected.includes(o._id)} onChange={() => toggle(o._id)} />
+                        <span className="flex-1">{formatPKR(o.amount, o.currency)} offer · brand pays <span className="text-white font-mono">{formatPKR(o.payment_due?.amount)}</span></span>
+                        {o.pay_by && <span className="text-[10px] text-gray-500">by {formatDateTime(o.pay_by)}</span>}
+                    </label>
+                ))}
+            </div>
+            <div className="text-xs text-gray-400">Total due <span className="text-emerald-300 font-mono font-bold">{formatPKR(due)}</span></div>
+            <div className="space-y-2">
+                <input className={input} placeholder="Bank reference / transaction ID" value={reference} onChange={e => setReference(e.target.value)} />
+                <input className={input} placeholder="Amount received (PKR)" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+                <input className={input} placeholder="Receipt link (optional)" value={receiptUrl} onChange={e => setReceiptUrl(e.target.value)} />
+                <input className={input} placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} />
+                <button disabled={busy} onClick={record} className="w-full bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold rounded-lg py-2">
+                    {busy ? 'Working…' : 'Record bank transfer'}
+                </button>
+            </div>
+            <div className="flex items-center gap-2 border-t border-dark-700 pt-3">
+                <select className="bg-dark-900 border border-dark-700 rounded-lg px-2 py-1.5 text-sm text-white" value={days} onChange={e => setDays(Number(e.target.value))}>
+                    {[1, 2, 3, 5, 7, 14].map(n => <option key={n} value={n}>{n} day{n > 1 ? 's' : ''}</option>)}
+                </select>
+                <button disabled={busy} onClick={extend} className="flex-1 border border-dark-600 hover:border-primary disabled:opacity-50 text-gray-200 text-sm rounded-lg py-1.5">Extend pay-by</button>
+            </div>
+            {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
         </div>
     );
 };

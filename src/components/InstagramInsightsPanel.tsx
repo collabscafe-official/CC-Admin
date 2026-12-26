@@ -1,15 +1,16 @@
-// InstagramDetail — one creator's connected Instagram: profile, 28-day totals,
-// audience (followers vs engaged), follower history and per-post insights.
+// InstagramInsightsPanel — one creator's connected Instagram: profile, 28-day
+// totals, audience (followers vs engaged), follower history and per-post
+// insights. Shown inside the "Advanced Instagram insights" drawer on
+// Influencer Details.
 //
 // Data: POST /admin/instagram/get { creator_id },
 //       POST /admin/instagram/media-history { media_id } (per-post readings, on demand).
-// Super admin only (route not in TEAM_PATHS; server answers 403 for team).
+// Super admin only (drawer hidden for team; server answers 403 for team).
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import collabs from '../config/collabs';
-import { fmtNum, fmtDate, fmtDateTime, igErrorMessage } from './InstagramConnections';
+import { fmtNum, fmtDate, fmtDateTime, igErrorMessage } from './instagramFormat';
 
 type Bucket = { key: string; value: number };
 type Demo = { timeframe?: string; city?: any; country?: any; age?: any; gender?: any };
@@ -149,9 +150,7 @@ const MediaHistory: React.FC<{ mediaId: string; colSpan: number }> = ({ mediaId,
     );
 };
 
-const InstagramDetail: React.FC = () => {
-    const { creatorId } = useParams();
-    const navigate = useNavigate();
+const InstagramInsightsPanel: React.FC<{ creatorId: string }> = ({ creatorId }) => {
     const [d, setD] = useState<Detail | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -205,10 +204,7 @@ const InstagramDetail: React.FC = () => {
 
     if (loading) return <div className="text-gray-400 py-10 text-center">Loading…</div>;
     if (error || !d) return (
-        <div className="space-y-3">
-            <button onClick={() => navigate('/instagram')} className="text-sm text-gray-400 hover:text-white">← All Instagram connections</button>
-            <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-lg px-4 py-3 text-sm">{error || 'Not found'}</div>
-        </div>
+        <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-lg px-4 py-3 text-sm">{error || 'Not found'}</div>
     );
 
     const c = d.creator || {};
@@ -221,8 +217,6 @@ const InstagramDetail: React.FC = () => {
 
     return (
         <div className="space-y-5">
-            <button onClick={() => navigate('/instagram')} className="text-sm text-gray-400 hover:text-white">← All Instagram connections</button>
-
             {/* Profile header */}
             <div className="bg-dark-800 border border-dark-700 rounded-xl p-5">
                 <div className="flex flex-col sm:flex-row gap-4">
@@ -231,7 +225,7 @@ const InstagramDetail: React.FC = () => {
                         : <div className="w-20 h-20 rounded-full bg-dark-700 text-gray-300 flex items-center justify-center text-2xl font-bold flex-shrink-0">{(c.name || a.username || '?')[0]?.toUpperCase()}</div>}
                     <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                            <a href={`/influencers/${creatorId}`} onClick={e => { e.preventDefault(); navigate(`/influencers/${creatorId}`); }} className="text-xl font-bold text-white hover:text-primary">{c.name || a.name || '—'}</a>
+                            <span className="text-xl font-bold text-white">{a.name || c.name || '—'}</span>
                             {a.isConnected === false
                                 ? <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-gray-500/15 text-gray-300">Disconnected</span>
                                 : <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">Connected</span>}
@@ -388,4 +382,4 @@ const InstagramDetail: React.FC = () => {
     );
 };
 
-export default InstagramDetail;
+export default InstagramInsightsPanel;

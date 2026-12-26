@@ -34,9 +34,6 @@ const AdminTasks = lazy(() => import('./src/components/AdminTasks'));
 const CampaignsModeration = lazy(() => import('./src/components/CampaignsModeration'));
 const LoginPage = lazy(() => import('./src/components/LoginPage'));
 const TeamDashboard = lazy(() => import('./src/components/TeamDashboard'));
-// Super admin only: not in TEAM_PATHS, so team logins are redirected (see `blocked`).
-const InstagramConnections = lazy(() => import('./src/components/InstagramConnections'));
-const InstagramDetail = lazy(() => import('./src/components/InstagramDetail'));
 
 const App: React.FC = () => {
   return (
@@ -88,8 +85,6 @@ const Main: React.FC = () => {
                             ? 'Campaigns'
                             : pathname.startsWith('/leads')
                             ? 'Leads'
-                            : pathname.startsWith('/instagram')
-                            ? 'Instagram'
                             : 'Dashboard';
 
   const setActiveScreen = (screen: string) => {
@@ -138,9 +133,6 @@ const Main: React.FC = () => {
         break;
       case 'Leads':
         navigate('/leads');
-        break;
-      case 'Instagram':
-        navigate('/instagram');
         break;
       case 'Dashboard':
       default:
@@ -193,8 +185,6 @@ const Main: React.FC = () => {
                     <Route path="/tasks" element={<AdminTasks />} />
                     <Route path="/campaigns" element={<CampaignsModeration />} />
                     <Route path="/leads" element={<Leads />} />
-                    <Route path="/instagram" element={team ? <Navigate to="/dashboard" replace /> : <InstagramConnections />} />
-                    <Route path="/instagram/:creatorId" element={team ? <Navigate to="/dashboard" replace /> : <InstagramDetail />} />
                     <Route path="/login" element={<Navigate to="/dashboard" replace />} />
                     <Route path="/" element={<Navigate to="/dashboard" replace />} />
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />

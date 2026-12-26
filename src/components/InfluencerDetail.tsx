@@ -7,6 +7,9 @@ import ContentHighlights from './ContentHighlights';
 import FaqsSection from './FaqsSection';
 import TrustLensAdminPanel from './TrustLensAdminPanel';
 import CreatorAiCard from './CreatorAiCard';
+import Drawer from './Drawer';
+import InstagramInsightsPanel from './InstagramInsightsPanel';
+import InstagramReels from './InstagramReels';
 import { isTeamUser } from '../utils/role';
 import DeclineCreatorModal from './DeclineCreatorModal';
 import collabs from '../config/collabs';
@@ -237,6 +240,7 @@ const InfluencerDetail: React.FC = () => {
     (v || '').split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
   const place = [titleCase(influencer?.city), titleCase(influencer?.country)].filter(Boolean).join(', ');
   const handles = (influencer.social_handles || []).filter((h: any) => h.is_active && !h.is_deleted);
+  const hasInstagram = (influencer.social_handles || []).some((h: any) => !h.is_deleted && String(h.platform || '').toLowerCase() === 'instagram');
   const card = 'p-6 bg-white rounded-xl border border-gray-200 dark:bg-dark-800 dark:border-dark-700';
 
   return (
@@ -312,6 +316,17 @@ const InfluencerDetail: React.FC = () => {
                   Deactivated
                 </span>
               )}
+              {/* Instagram Login connection (needed to apply to campaigns). */}
+              {influencer?.ig_connected === true && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300" title="Connected with Instagram Login">
+                  <InstagramIcon /> Instagram connected{influencer.ig_connected_username ? ` @${influencer.ig_connected_username}` : ''}
+                </span>
+              )}
+              {influencer?.ig_connected === false && hasInstagram && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-300" title="Has Instagram on profile but has not connected it">
+                  <InstagramIcon /> Instagram not connected
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
               {[influencer?.username && `@${influencer.username}`, place, joined && `Joined ${joined}`].filter(Boolean).join(' · ')}
@@ -374,7 +389,23 @@ const InfluencerDetail: React.FC = () => {
 
       <PackagesSection packages={influencer?.pricings || []} />
 
-      {influencer?._id && <CreatorAiCard creatorId={influencer._id} />}
+      {influencer?._id && (
+        <Drawer title="What our AI learned" subtitle="Creator card built nightly from their content">
+          <CreatorAiCard creatorId={influencer._id} embedded />
+        </Drawer>
+      )}
+
+      {/* Instagram Login data: super admin only (server also answers 403 for team). */}
+      {influencer?._id && !isTeamUser() && influencer?.ig_connected !== false && (
+        <>
+          <Drawer title="Advanced Instagram insights" subtitle="28-day totals, audience, follower history, every post">
+            <InstagramInsightsPanel creatorId={influencer._id} />
+          </Drawer>
+          <Drawer title="Last 10 Reels" subtitle="Playable, read live from Instagram">
+            <InstagramReels creatorId={influencer._id} />
+          </Drawer>
+        </>
+      )}
 
       {influencer?._id && <TrustLensAdminPanel identifier={influencer._id} />}
 

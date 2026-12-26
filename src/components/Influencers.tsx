@@ -447,11 +447,19 @@ const PLATFORM_COLORS: Record<string, string> = {
   linkedin: '#0a66c2', snapchat: '#f9d71c', twitch: '#9146ff',
 };
 
+// Connected with Instagram Login (needed to apply to campaigns).
+const IgConnectedChip: React.FC<{ influencer: any }> = ({ influencer }) => influencer?.ig_connected ? (
+  <span title={`Instagram connected${influencer.ig_connected_username ? ` @${influencer.ig_connected_username}` : ''}`} style={{ fontSize: 10, fontWeight: 700, borderRadius: 10, padding: '2px 8px', background: 'rgba(16,185,129,0.15)', color: '#6ee7b7', whiteSpace: 'nowrap' }}>
+    IG connected
+  </span>
+) : null;
+
 const SocialsCell: React.FC<{ influencer: any }> = ({ influencer }) => {
   const links: Array<{ platform: string }> = Array.isArray(influencer.social_links) ? influencer.social_links : [];
-  if (links.length === 0) return <span style={{ color: '#4b5563', fontSize: 12 }}>—</span>;
+  if (links.length === 0 && !influencer?.ig_connected) return <span style={{ color: '#4b5563', fontSize: 12 }}>—</span>;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+      <IgConnectedChip influencer={influencer} />
       {links.slice(0, 3).map((l, i) => (
         <span key={i} style={{ fontSize: 10, fontWeight: 600, borderRadius: 10, padding: '2px 8px', background: 'rgba(255,255,255,0.06)', color: PLATFORM_COLORS[l.platform?.toLowerCase()] ?? '#9ca3af', textTransform: 'capitalize' }}>
           {l.platform}
@@ -464,9 +472,10 @@ const SocialsCell: React.FC<{ influencer: any }> = ({ influencer }) => {
 
 const CardSocialsRow: React.FC<{ influencer: any }> = ({ influencer }) => {
   const links: Array<{ platform: string }> = Array.isArray(influencer.social_links) ? influencer.social_links : [];
-  if (links.length === 0) return null;
+  if (links.length === 0 && !influencer?.ig_connected) return null;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+      <IgConnectedChip influencer={influencer} />
       {links.map((l, i) => (
         <span key={i} style={{ fontSize: 10, fontWeight: 600, borderRadius: 12, padding: '3px 10px', background: 'rgba(255,255,255,0.06)', color: PLATFORM_COLORS[l.platform?.toLowerCase()] ?? '#9ca3af', textTransform: 'capitalize' }}>
           {l.platform}
@@ -502,6 +511,7 @@ const DEFAULT_FILTERS = {
   is_profile_completed: '',
   is_approved_by_admin: '',
   is_featured:          '',
+  ig_connected:         '',
   country:              '',
   state:                '',
   city:                 '',
@@ -670,12 +680,13 @@ const Influencers: React.FC = () => {
       debouncedCountry, debouncedState, debouncedCity, filters.gender,
       (_success: boolean) => { setIsLoading(false); },
       debouncedSearch,
+      filters.ig_connected || '',
     ) as unknown as any);
   }, [
     dispatch, debouncedSearch, itemsPerPage, currentPage,
     filters.is_active, filters.is_email_verified, filters.is_profile_completed,
     filters.is_approved_by_admin, filters.is_featured,
-    debouncedCountry, debouncedState, debouncedCity, filters.gender,
+    debouncedCountry, debouncedState, debouncedCity, filters.gender, filters.ig_connected,
   ]);
 
   useEffect(() => {
@@ -874,6 +885,15 @@ const Influencers: React.FC = () => {
                   <option value="">All</option>
                   <option value="1">Yes</option>
                   <option value="0">No</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={labelStyle}>Instagram</label>
+                <select className="inf-select" value={filters.ig_connected || ''} onChange={e => handleFilterChange('ig_connected', e.target.value)} style={fieldStyle}>
+                  <option value="">All</option>
+                  <option value="1">Connected</option>
+                  <option value="0">Has Instagram, not connected</option>
                 </select>
               </div>
 

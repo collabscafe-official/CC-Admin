@@ -2,7 +2,7 @@ import collabs from "../../config/collabs";
 import { GET_CREATORS } from "../types";
 import { toast } from "react-toastify";
 
-export const getCreators = (limit = 10, page = 1, is_active = '', is_email_verified = '', is_profile_completed = '', is_approved_by_admin = '', is_featured = '', country = '', state = '', city = '', gender = '', callback, q = '') => {
+export const getCreators = (limit = 10, page = 1, is_active = '', is_email_verified = '', is_profile_completed = '', is_approved_by_admin = '', is_featured = '', country = '', state = '', city = '', gender = '', callback, q = '', ig_connected = '') => {
     return async (dispatch) => {
         try {
             // Build query parameters - only include non-empty values
@@ -21,6 +21,8 @@ export const getCreators = (limit = 10, page = 1, is_active = '', is_email_verif
             if (gender !== '') params.append('gender', gender);
             // Server-side search across all creators (name, @username, email, phone)
             if (q) params.append('q', q);
+            // Instagram Login: '1' connected, '0' has Instagram but not connected
+            if (ig_connected !== '') params.append('ig_connected', ig_connected);
             
             const queryString = params.toString();
             const response = await collabs.get(`/admin/influencers/list?${queryString}`);

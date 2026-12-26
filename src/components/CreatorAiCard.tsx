@@ -69,7 +69,8 @@ const STAT_ROWS: Record<string, { key: string; label: string; pct?: boolean; dat
   ],
 };
 
-export default function CreatorAiCard({ creatorId }: { creatorId: string }) {
+// embedded: inside a Drawer on Influencer Details (drawer gives the title + frame).
+export default function CreatorAiCard({ creatorId, embedded = false }: { creatorId: string; embedded?: boolean }) {
   const [data, setData] = useState<any>(undefined); // undefined = loading, null = no card
   const [error, setError] = useState('');
 
@@ -88,9 +89,9 @@ export default function CreatorAiCard({ creatorId }: { creatorId: string }) {
   const platforms = Object.keys(STAT_ROWS).filter((p) => stats[p] && typeof stats[p] === 'object');
 
   return (
-    <div className="p-6 bg-white rounded-xl border border-gray-200 dark:bg-dark-800 dark:border-dark-700">
-      <div className="flex items-baseline justify-between gap-3 flex-wrap mb-4">
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white">What our AI learned</h3>
+    <div className={embedded ? '' : 'p-6 bg-white rounded-xl border border-gray-200 dark:bg-dark-800 dark:border-dark-700'}>
+      <div className={`flex items-baseline justify-between gap-3 flex-wrap ${embedded && !c?.generated_at ? '' : 'mb-4'}`}>
+        {!embedded && <h3 className="text-base font-semibold text-gray-900 dark:text-white">What our AI learned</h3>}
         {c?.generated_at && (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Card built {pkt(c.generated_at)}{c.confidence ? ` · ${c.confidence} confidence` : ''}

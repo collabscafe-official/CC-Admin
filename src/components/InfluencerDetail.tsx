@@ -108,14 +108,25 @@ function formatFollowerCount(n: number): string {
   }
   return String(n);
 }
-function followerLabel(socialHandle: any): string {
+// Real follower count first (2026-12-28, Mudassir: "admin should show the
+// original creator count"). Order: synced stats from the connected account
+// (social_stats.followers, even 0) > follower_count on the handle > the range
+// the creator typed at onboarding, marked "self-reported" so it never looks verified.
+function followerLabel(socialHandle: any, stats: any[] = []): { text: string; title: string } {
+  const platform = String(socialHandle?.platform || '').toLowerCase();
+  const st = (stats || []).find((s: any) => String(s?.platform || '').toLowerCase() === platform);
+  if (st && typeof st.followers === 'number') {
+    return st.followers > 0
+      ? { text: formatFollowerCount(st.followers), title: 'Real follower count from the connected account' }
+      : { text: '0 · no stats shared', title: 'Account connected but the platform returned no follower count (permission not given or empty account)' };
+  }
   if (typeof socialHandle?.follower_count === 'number') {
-    return formatFollowerCount(socialHandle.follower_count);
+    return { text: formatFollowerCount(socialHandle.follower_count), title: 'Follower count' };
   }
   const r = socialHandle?.follower_range;
-  if (!r) return '';
+  if (!r) return { text: '', title: '' };
   // legacy "1k-10k" → "1K-10K" / "10m+" → "10M+"
-  return r.replace(/k/g, 'K').replace(/m/g, 'M');
+  return { text: `${r.replace(/k/g, 'K').replace(/m/g, 'M')} · self-reported`, title: 'Range the creator picked at onboarding; not connected, not verified' };
 }
 
 const InfluencerDetail: React.FC = () => {
@@ -342,20 +353,20 @@ const InfluencerDetail: React.FC = () => {
               <div className="flex flex-wrap gap-2 mt-4">
                 {handles.map((h: any) => {
                   const Icon = PLATFORM_ICONS[h.platform?.toLowerCase()];
-                  const followers = followerLabel(h);
+                  const followers = followerLabel(h, influencer?.social_stats);
                   return (
                     <a
                       key={h._id}
                       href={h.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title={h.url}
+                      title={followers.title ? `${h.url} · ${followers.title}` : h.url}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-gray-700 bg-gray-50 border border-gray-200 rounded-full hover:border-gray-300 hover:text-gray-900 dark:bg-dark-700 dark:border-dark-600 dark:text-gray-300 dark:hover:text-white"
                     >
                       {/* Unknown platforms render as a text label so typos and
                           new platforms (snap, threads) still show up for triage. */}
                       {Icon ? <Icon /> : <span className="capitalize">{h.platform || 'Unknown'}</span>}
-                      {followers && <span>{followers}</span>}
+                      {followers.text && <span>{followers.text}</span>}
                     </a>
                   );
                 })}

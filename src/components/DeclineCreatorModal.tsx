@@ -20,6 +20,7 @@ const DECLINE_REASONS: Array<{ code: string; label: string }> = [
     { code: 'duplicate_account',        label: 'Duplicate account' },
     { code: 'stale_account',            label: 'Stale / inactive socials' },
     { code: 'region_not_supported',     label: 'Region not supported' },
+    { code: 'contact_details_in_bio',   label: 'Emails / WhatsApp in portfolio or bio' },
 ];
 
 interface DeclineCreatorModalProps {

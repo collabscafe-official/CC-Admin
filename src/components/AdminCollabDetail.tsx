@@ -28,7 +28,7 @@ interface Offer {
 interface OrderOut {
     _id: string; fulfillment_status?: string; paid_at?: string;
     total?: { amount?: string; currency?: string }; platform_fee?: { amount?: string; percentage?: string }; subtotal?: { amount?: string };
-    payment?: { method?: string; issuer?: string; masked_pan?: string; transaction_id?: string; amount?: string } | null;
+    payment?: { method?: string; issuer?: string; masked_pan?: string; transaction_id?: string; amount?: string; source?: 'payfast' | 'bank_transfer'; receipt_key?: string; receipt_url?: string; note?: string } | null;
     brief?: { sent_at?: string; anything_else?: string } | null;
     items: { _id: string; title?: string; amount?: string; fulfillment_status?: string; revision_count?: number; approved_at?: string; submissions: { type: string; submitted_at: string; deliverable_url?: string }[] }[];
 }
@@ -184,9 +184,15 @@ const AdminCollabDetail: React.FC = () => {
                                 <div className="flex justify-between"><span className="text-gray-400">Platform fee ({o.platform_fee?.percentage || 20}%)</span><span className="text-gray-200 font-mono">{formatPKR(o.platform_fee?.amount)}</span></div>
                                 <div className="flex justify-between border-t border-dark-700 pt-1"><span className="text-gray-300 font-semibold">Brand paid</span><span className="text-emerald-300 font-mono font-bold">{formatPKR(o.total?.amount, o.total?.currency)}</span></div>
                             </div>
-                            {o.payment && (
+                            {o.payment && (o.payment.source === 'bank_transfer' ? (
+                                <div className="text-[11px] text-gray-500 space-y-0.5">
+                                    <div>Bank transfer · ref <span className="font-mono text-gray-300 break-all">{o.payment.transaction_id}</span></div>
+                                    {o.payment.note && <div>{o.payment.note}</div>}
+                                    {o.payment.receipt_key && <ReceiptLink receiptKey={o.payment.receipt_key} />}
+                                </div>
+                            ) : (
                                 <div className="text-[11px] text-gray-500">{[o.payment.method, o.payment.issuer, o.payment.masked_pan].filter(Boolean).join(' · ')} · PayFast {o.payment.transaction_id}</div>
-                            )}
+                            ))}
                             {o.items.map(i => (
                                 <div key={i._id} className="text-[11px] text-gray-400">
                                     {i.title}: <span className="text-gray-200">{i.fulfillment_status}</span>
@@ -209,7 +215,9 @@ const ManualPaymentPanel: React.FC<{ offers: Offer[]; onDone: () => void }> = ({
     const [selected, setSelected] = useState<string[]>(offers.map(o => o._id));
     const [reference, setReference] = useState('');
     const [amount, setAmount] = useState('');
-    const [receiptUrl, setReceiptUrl] = useState('');
+    const [receiptKey, setReceiptKey] = useState('');
+    const [receiptName, setReceiptName] = useState('');
+    const [uploading, setUploading] = useState(false);
     const [note, setNote] = useState('');
     const [days, setDays] = useState(3);
     const [busy, setBusy] = useState(false);
@@ -228,13 +236,29 @@ const ManualPaymentPanel: React.FC<{ offers: Offer[]; onDone: () => void }> = ({
         try {
             const res = await collabs.post('/admin/collabs/record-bank-transfer', {
                 offer_ids: selected, reference: reference.trim(), amount_received: Number(amount),
-                receipt_url: receiptUrl.trim(), note: note.trim(),
+                receipt_key: receiptKey, note: note.trim(),
             });
             setMsg({ ok: true, text: res?.data?.message || 'Recorded.' });
             onDone();
         } catch (err: any) {
             setMsg({ ok: false, text: err?.response?.data?.message || 'Failed to record the payment.' });
         } finally { setBusy(false); }
+    };
+
+    const uploadReceipt = async (file?: File | null) => {
+        if (!file) return;
+        setMsg(null); setReceiptKey(''); setReceiptName('');
+        if (file.size > 10 * 1024 * 1024) return setMsg({ ok: false, text: 'Receipt is larger than 10 MB.' });
+        setUploading(true);
+        try {
+            const form = new FormData();
+            form.append('receipt', file);
+            const res = await collabs.post('/admin/collabs/upload-receipt', form);
+            setReceiptKey(res?.data?.data?.key || '');
+            setReceiptName(file.name);
+        } catch (err: any) {
+            setMsg({ ok: false, text: err?.response?.data?.message || 'Receipt upload failed.' });
+        } finally { setUploading(false); }
     };
 
     const extend = async () => {
@@ -271,9 +295,15 @@ const ManualPaymentPanel: React.FC<{ offers: Offer[]; onDone: () => void }> = ({
             <div className="space-y-2">
                 <input className={input} placeholder="Bank reference / transaction ID" value={reference} onChange={e => setReference(e.target.value)} />
                 <input className={input} placeholder="Amount received (PKR)" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-                <input className={input} placeholder="Receipt link (optional)" value={receiptUrl} onChange={e => setReceiptUrl(e.target.value)} />
+                <label className={`${input} flex items-center gap-2 cursor-pointer`}>
+                    <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" disabled={uploading || busy}
+                        onChange={e => { uploadReceipt(e.target.files?.[0]); e.target.value = ''; }} />
+                    <span className={receiptKey ? 'text-emerald-300' : 'text-gray-500'}>
+                        {uploading ? 'Uploading receipt…' : receiptKey ? `Receipt attached: ${receiptName}` : 'Upload receipt (JPG, PNG or PDF, optional)'}
+                    </span>
+                </label>
                 <input className={input} placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} />
-                <button disabled={busy} onClick={record} className="w-full bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold rounded-lg py-2">
+                <button disabled={busy || uploading} onClick={record} className="w-full bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold rounded-lg py-2">
                     {busy ? 'Working…' : 'Record bank transfer'}
                 </button>
             </div>
@@ -286,6 +316,22 @@ const ManualPaymentPanel: React.FC<{ offers: Offer[]; onDone: () => void }> = ({
             {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
         </div>
     );
+};
+
+// Receipts are private: ask the server for a 10-minute link, then open it.
+const ReceiptLink: React.FC<{ receiptKey: string }> = ({ receiptKey }) => {
+    const [busy, setBusy] = useState(false);
+    const open = async () => {
+        const w = window.open('', '_blank');
+        setBusy(true);
+        try {
+            const res = await collabs.post('/admin/collabs/receipt-url', { key: receiptKey });
+            const url = res?.data?.data?.url;
+            if (url && w) w.location.href = url; else if (w) w.close();
+        } catch { if (w) w.close(); alert('Could not open the receipt.'); }
+        finally { setBusy(false); }
+    };
+    return <button onClick={open} disabled={busy} className="text-primary hover:underline">{busy ? 'Opening…' : 'View receipt'}</button>;
 };
 
 export default AdminCollabDetail;

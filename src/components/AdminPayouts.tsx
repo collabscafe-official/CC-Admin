@@ -147,7 +147,7 @@ const AdminPayouts: React.FC = () => {
     const [reloadKey, setReloadKey] = useState(0);
     const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
     const [open, setOpen] = useState<string | null>(null);
-    const [revealed, setRevealed] = useState<Record<string, string>>({});
+    const [revealed, setRevealed] = useState<Record<string, { account_number: string; iban: string }>>({});
     const [busyId, setBusyId] = useState<string | null>(null);
     const [creatorId, setCreatorId] = useState('');
 
@@ -178,7 +178,7 @@ const AdminPayouts: React.FC = () => {
         setError(null);
         try {
             const res = await collabs.post('/admin/payouts/reveal', { payout_id: p._id });
-            setRevealed(r => ({ ...r, [p._id]: res?.data?.data?.account_number || '' }));
+            setRevealed(r => ({ ...r, [p._id]: { account_number: res?.data?.data?.account_number || '', iban: res?.data?.data?.iban || '' } }));
         } catch (e: any) { setError(e?.response?.data?.message || 'Could not show the account number.'); }
     };
 
@@ -286,16 +286,24 @@ const AdminPayouts: React.FC = () => {
                                     <span className="text-gray-400 text-xs">Pay to</span>
                                     <span className="text-gray-100">{methodLine(p.method)}</span>
                                     {p.method?.title_matches_profile === false && <span className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">Title doesn't match profile name: confirm with the creator</span>}
-                                    {revealed[p._id] && (
-                                        <span className="font-mono text-white bg-dark-700 rounded px-2 py-0.5 select-all">{revealed[p._id]}</span>
-                                    )}
                                     {!locked && openPay && p.method && !revealed[p._id] && (
-                                        <button onClick={() => reveal(p)} className="ml-auto text-xs text-primary hover:underline">Show full number</button>
-                                    )}
-                                    {revealed[p._id] && (
-                                        <button onClick={() => navigator.clipboard?.writeText(revealed[p._id])} className="ml-auto text-xs text-primary hover:underline">Copy</button>
+                                        <button onClick={() => reveal(p)} className="ml-auto text-xs text-primary hover:underline">Show full details</button>
                                     )}
                                 </div>
+                                {revealed[p._id] && (
+                                    <div className="grid gap-2 sm:grid-cols-2 text-sm">
+                                        {[
+                                            { label: p.method?.type === 'bank' ? 'Account no' : 'Mobile account no', value: revealed[p._id].account_number },
+                                            ...(revealed[p._id].iban ? [{ label: 'IBAN', value: revealed[p._id].iban }] : []),
+                                        ].map(f => (
+                                            <div key={f.label} className="flex items-center gap-2 bg-dark-900/60 rounded-lg px-3 py-2">
+                                                <span className="text-gray-400 text-xs w-28 shrink-0">{f.label}</span>
+                                                <span className="font-mono text-white select-all break-all">{f.value}</span>
+                                                <button onClick={() => navigator.clipboard?.writeText(f.value)} className="ml-auto text-xs text-primary hover:underline">Copy</button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
 
                                 {p.note && <div className="text-xs text-gray-400">Note: {p.note}</div>}
 

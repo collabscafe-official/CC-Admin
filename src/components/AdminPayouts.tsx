@@ -5,7 +5,8 @@
 // the @collabscafe story ask (story image optional).
 //
 // Data: POST /admin/payouts/{list,count,reveal,set-status,create-for-creator,upload-proof,
-// proof-url,preview-email,mark-paid,resend-email}. Team logins can only view.
+// proof-url,preview-email,mark-paid,resend-email}. Only PAYOUT_PAYER_EMAILS (Mudassir) can act;
+// everyone else sees the queue read-only.
 
 import React, { useEffect, useState } from 'react';
 import collabs from '../config/collabs';
@@ -135,6 +136,8 @@ const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, o
 
 const AdminPayouts: React.FC = () => {
     const team = isTeamUser();
+    const [canPay, setCanPay] = useState(false);   // server: PAYOUT_PAYER_EMAILS (Mudassir only)
+    const locked = team || !canPay;
     const [filter, setFilter] = useState('requested');
     const [rows, setRows] = useState<Payout[]>([]);
     const [counts, setCounts] = useState({ requested: 0, on_hold: 0 });
@@ -160,6 +163,7 @@ const AdminPayouts: React.FC = () => {
                 if (cancelled) return;
                 setRows(list?.data?.data || []);
                 setCounts(count?.data?.data || { requested: 0, on_hold: 0 });
+                setCanPay(!!count?.data?.data?.can_pay);
                 setUpdatedAt(new Date());
             } catch (e: any) {
                 if (!cancelled) setError(e?.response?.data?.message || 'Failed to load payouts.');
@@ -236,7 +240,7 @@ const AdminPayouts: React.FC = () => {
                         </button>
                     );
                 })}
-                {!team && (
+                {!locked && (
                     <div className="ml-auto flex items-center gap-2">
                         <input value={creatorId} onChange={e => setCreatorId(e.target.value)} placeholder="Creator id" className={`${input} w-56`} />
                         <button onClick={createFor} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`} title="For creators who sent their details by email or WhatsApp">Create payout</button>
@@ -285,7 +289,7 @@ const AdminPayouts: React.FC = () => {
                                     {revealed[p._id] && (
                                         <span className="font-mono text-white bg-dark-700 rounded px-2 py-0.5 select-all">{revealed[p._id]}</span>
                                     )}
-                                    {!team && openPay && p.method && !revealed[p._id] && (
+                                    {!locked && openPay && p.method && !revealed[p._id] && (
                                         <button onClick={() => reveal(p)} className="ml-auto text-xs text-primary hover:underline">Show full number</button>
                                     )}
                                     {revealed[p._id] && (
@@ -300,13 +304,13 @@ const AdminPayouts: React.FC = () => {
                                         <span>Paid {p.paid_at ? formatDateTime(p.paid_at) : ''}{p.paid_by?.name ? ` by ${p.paid_by.name}` : ''}</span>
                                         {p.bank_ref && <span>Ref <span className="text-gray-200">{p.bank_ref}</span></span>}
                                         <span>{p.paid_email_sent_at ? `Emailed ${formatDateTime(p.paid_email_sent_at)}` : 'Email not sent'}</span>
-                                        {!team && p.has_proof && <button onClick={() => openProof(p, 'proof')} className="text-primary hover:underline">View receipt</button>}
-                                        {!team && p.story_key && <button onClick={() => openProof(p, 'story')} className="text-primary hover:underline">View story image</button>}
-                                        {!team && <button disabled={busyId === p._id} onClick={() => resend(p)} className="text-primary hover:underline disabled:opacity-50">Resend email</button>}
+                                        {!locked && p.has_proof && <button onClick={() => openProof(p, 'proof')} className="text-primary hover:underline">View receipt</button>}
+                                        {!locked && p.story_key && <button onClick={() => openProof(p, 'story')} className="text-primary hover:underline">View story image</button>}
+                                        {!locked && <button disabled={busyId === p._id} onClick={() => resend(p)} className="text-primary hover:underline disabled:opacity-50">Resend email</button>}
                                     </div>
                                 )}
 
-                                {!team && openPay && (
+                                {!locked && openPay && (
                                     <div className="flex flex-wrap gap-2">
                                         <button onClick={() => setOpen(open === p._id ? null : p._id)} className={`${btn} bg-primary hover:opacity-90 text-white`}>{open === p._id ? 'Close' : 'Mark paid'}</button>
                                         {p.status === 'requested'
@@ -316,7 +320,7 @@ const AdminPayouts: React.FC = () => {
                                     </div>
                                 )}
 
-                                {!team && openPay && open === p._id && <MarkPaid p={p} onDone={(m) => reload(m)} />}
+                                {!locked && openPay && open === p._id && <MarkPaid p={p} onDone={(m) => reload(m)} />}
                             </div>
                         );
                     })}

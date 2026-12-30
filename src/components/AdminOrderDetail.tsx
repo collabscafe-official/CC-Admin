@@ -290,12 +290,35 @@ export const ChatHistoryViewer: React.FC<{ chatId: string | null; brand?: BrandD
         {messages.map((m, idx) => {
           // System messages — centered pill
           if (m.message_type === 'system') {
+            // Deliverable submissions carry the file in system_metadata; show it
+            // so admin can watch / open what the brand received (30 Dec 2026).
+            const sm = m.system_metadata || {};
+            const dFile = sm.file || null;
+            const dUrl: string = dFile?.url || sm.deliverable_url || '';
+            const isDeliv = m.system_event === 'deliverable_submitted' && !!dUrl;
             return (
-              <div key={m._id || idx} className="flex justify-center my-2">
+              <div key={m._id || idx} className="flex flex-col items-center my-2 gap-1.5">
                 <div className="bg-dark-700/60 px-3 py-1 rounded-full text-[11px] text-gray-400 italic">
                   {m.text || m.system_event || 'system update'}
                   <span className="ml-2 text-gray-600">{formatDateTime(m.created_at)}</span>
                 </div>
+                {isDeliv && (
+                  <div className="w-full max-w-xs bg-dark-700/60 rounded-lg p-2 text-xs">
+                    {sm.line_item_title && <div className="text-gray-300 mb-1.5">{sm.line_item_title}</div>}
+                    {dFile?.message_type === 'video' && (
+                      <video controls playsInline preload="metadata" className="w-full max-h-80 rounded bg-black mb-1.5">
+                        <source src={dUrl} type="video/mp4" />
+                        <source src={dUrl} />
+                      </video>
+                    )}
+                    {dFile?.message_type === 'image' && (
+                      <img src={dUrl} alt={dFile?.name || 'Deliverable'} className="w-full rounded mb-1.5" />
+                    )}
+                    <a href={dUrl} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline break-all">
+                      📎 {dFile?.name || 'Open deliverable'}{dFile?.size ? ` (${(dFile.size / 1024 / 1024).toFixed(1)} MB)` : ''}
+                    </a>
+                  </div>
+                )}
               </div>
             );
           }

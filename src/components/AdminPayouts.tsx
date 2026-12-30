@@ -1,0 +1,329 @@
+// AdminPayouts: creator payout queue (payout system P1, 2026-12-30).
+// Creator clicks Withdraw in the creator portal -> request lands here (+ "[Admin] Payout
+// requested" email). Pay it from the bank app, then Mark paid with the bank reference and
+// the transfer receipt: the creator gets the payment email with the receipt attached and
+// the @collabscafe story ask (story image optional).
+//
+// Data: POST /admin/payouts/{list,count,reveal,set-status,create-for-creator,upload-proof,
+// proof-url,preview-email,mark-paid,resend-email}. Team logins can only view.
+
+import React, { useEffect, useState } from 'react';
+import collabs from '../config/collabs';
+import { formatDateTime, RefreshButton } from './AdminCollabs';
+import { isTeamUser } from '../utils/role';
+
+interface Method { type: string; type_label: string; account_title: string; bank_name: string; last4: string; title_matches_profile: boolean | null }
+interface Payout {
+    _id: string;
+    creator: { _id: string; name: string; username: string };
+    items: { order_item: string; order?: string; title: string; amount: number; brand_name: string }[];
+    amount: number;
+    status: 'requested' | 'paid' | 'on_hold' | 'cancelled';
+    method?: Method;
+    requested_at: string;
+    paid_at?: string;
+    paid_by?: { email: string; name: string };
+    bank_ref?: string;
+    has_proof: boolean;
+    story_key?: string;
+    note?: string;
+    paid_email_sent_at?: string;
+}
+
+const FILTERS = [
+    { key: 'requested', label: 'To pay' },
+    { key: 'on_hold', label: 'On hold' },
+    { key: 'paid', label: 'Paid' },
+    { key: 'all', label: 'All' },
+];
+
+const pkr = (n: number) => 'PKR ' + Number(n || 0).toLocaleString('en-US');
+const methodLine = (m?: Method) => !m ? 'No payout details yet' : `${m.type === 'bank' ? (m.bank_name || 'Bank') : m.type_label} ending ${m.last4} · ${m.account_title}`;
+const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const btn = 'px-3 py-2 rounded-lg text-sm font-semibold disabled:opacity-50';
+const input = 'bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-primary';
+
+const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, onDone }) => {
+    const [ref, setRef] = useState('');
+    const [paidAt, setPaidAt] = useState(nowLocal());
+    const [proof, setProof] = useState<{ key: string; name: string } | null>(null);
+    const [story, setStory] = useState<{ key: string; name: string } | null>(null);
+    const [extra, setExtra] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [uploading, setUploading] = useState<'proof' | 'story' | null>(null);
+    const [err, setErr] = useState<string | null>(null);
+    const [preview, setPreview] = useState<{ to: string; subject: string; html: string } | null>(null);
+
+    const upload = async (which: 'proof' | 'story', file?: File | null) => {
+        if (!file) return;
+        setErr(null);
+        if (file.size > 10 * 1024 * 1024) return setErr('File is larger than 10 MB.');
+        setUploading(which);
+        try {
+            const form = new FormData();
+            form.append('proof', file);
+            const res = await collabs.post('/admin/payouts/upload-proof', form);
+            const v = { key: res?.data?.data?.key || '', name: file.name };
+            which === 'proof' ? setProof(v) : setStory(v);
+        } catch (e: any) {
+            setErr(e?.response?.data?.message || 'Upload failed.');
+        } finally { setUploading(null); }
+    };
+
+    const body = () => ({
+        payout_id: p._id, bank_ref: ref.trim(), paid_at: new Date(paidAt).toISOString(),
+        proof_key: proof?.key, story_key: story?.key || '', extra_line: extra.trim(), has_story: !!story,
+    });
+
+    const doPreview = async () => {
+        setErr(null);
+        try {
+            const res = await collabs.post('/admin/payouts/preview-email', body());
+            setPreview(res?.data?.data || null);
+        } catch (e: any) { setErr(e?.response?.data?.message || 'Could not build the preview.'); }
+    };
+
+    const submit = async () => {
+        setErr(null);
+        if (!ref.trim()) return setErr('Enter the bank reference.');
+        if (!proof?.key) return setErr('Upload the transfer receipt.');
+        if (!window.confirm(`Mark ${pkr(p.amount)} to ${p.creator.name || p.creator.username} as paid and email them the receipt?`)) return;
+        setBusy(true);
+        try {
+            const res = await collabs.post('/admin/payouts/mark-paid', body());
+            onDone(res?.data?.message || 'Marked paid.');
+        } catch (e: any) {
+            setErr(e?.response?.data?.message || 'Could not mark it paid.');
+        } finally { setBusy(false); }
+    };
+
+    return (
+        <div className="bg-dark-900/60 border border-dark-700 rounded-lg p-3 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-xs text-gray-400">Bank reference
+                    <input value={ref} onChange={e => setRef(e.target.value)} placeholder="e.g. 140828693" className={input} />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-gray-400">Paid at
+                    <input type="datetime-local" value={paidAt} onChange={e => setPaidAt(e.target.value)} className={input} />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-gray-400">Transfer receipt (required)
+                    <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => upload('proof', e.target.files?.[0])} className="text-sm text-gray-300" />
+                    <span className="text-gray-500">{uploading === 'proof' ? 'Uploading…' : proof ? `✓ ${proof.name}` : ''}</span>
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-gray-400">Story image (optional)
+                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => upload('story', e.target.files?.[0])} className="text-sm text-gray-300" />
+                    <span className="text-gray-500">{uploading === 'story' ? 'Uploading…' : story ? `✓ ${story.name}` : 'Without it, the email still asks them to tag @collabscafe.'}</span>
+                </label>
+            </div>
+            <label className="flex flex-col gap-1 text-xs text-gray-400">Line from the brand (optional, goes before the thank-you)
+                <input value={extra} onChange={e => setExtra(e.target.value)} placeholder="e.g. Gymspot loved your reel and said they'd love to work with you again." className={input} />
+            </label>
+            {err && <div className="text-red-300 text-sm">{err}</div>}
+            <div className="flex flex-wrap gap-2">
+                <button onClick={doPreview} disabled={busy} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`}>Preview email</button>
+                <button onClick={submit} disabled={busy || !!uploading} className={`${btn} bg-primary hover:opacity-90 text-white`}>{busy ? 'Saving…' : 'Mark paid & email creator'}</button>
+            </div>
+            {preview && (
+                <div className="space-y-1">
+                    <div className="text-xs text-gray-400">To {preview.to} · <span className="text-gray-200">{preview.subject}</span> · Attachments: receipt{story ? ', story image' : ''}</div>
+                    <iframe title="Email preview" srcDoc={preview.html} sandbox="" className="w-full h-[520px] rounded-lg bg-white" />
+                </div>
+            )}
+        </div>
+    );
+};
+
+const AdminPayouts: React.FC = () => {
+    const team = isTeamUser();
+    const [filter, setFilter] = useState('requested');
+    const [rows, setRows] = useState<Payout[]>([]);
+    const [counts, setCounts] = useState({ requested: 0, on_hold: 0 });
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [reloadKey, setReloadKey] = useState(0);
+    const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+    const [open, setOpen] = useState<string | null>(null);
+    const [revealed, setRevealed] = useState<Record<string, string>>({});
+    const [busyId, setBusyId] = useState<string | null>(null);
+    const [creatorId, setCreatorId] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            setLoading(true); setError(null);
+            try {
+                const [list, count] = await Promise.all([
+                    collabs.post('/admin/payouts/list', { status: filter }),
+                    collabs.post('/admin/payouts/count'),
+                ]);
+                if (cancelled) return;
+                setRows(list?.data?.data || []);
+                setCounts(count?.data?.data || { requested: 0, on_hold: 0 });
+                setUpdatedAt(new Date());
+            } catch (e: any) {
+                if (!cancelled) setError(e?.response?.data?.message || 'Failed to load payouts.');
+            } finally { if (!cancelled) setLoading(false); }
+        })();
+        return () => { cancelled = true; };
+    }, [filter, reloadKey]);
+
+    const reload = (msg?: string) => { if (msg) setNotice(msg); setOpen(null); setReloadKey(k => k + 1); };
+
+    const reveal = async (p: Payout) => {
+        setError(null);
+        try {
+            const res = await collabs.post('/admin/payouts/reveal', { payout_id: p._id });
+            setRevealed(r => ({ ...r, [p._id]: res?.data?.data?.account_number || '' }));
+        } catch (e: any) { setError(e?.response?.data?.message || 'Could not show the account number.'); }
+    };
+
+    const setStatus = async (p: Payout, status: 'on_hold' | 'requested' | 'cancelled') => {
+        const note = status === 'requested' ? '' : window.prompt(status === 'on_hold' ? 'Why is it on hold? (internal)' : 'Why cancel? (internal)') ?? null;
+        if (note === null) return;
+        setBusyId(p._id); setError(null);
+        try {
+            await collabs.post('/admin/payouts/set-status', { payout_id: p._id, status, note });
+            reload(status === 'on_hold' ? 'Put on hold.' : status === 'cancelled' ? 'Payout cancelled. The collabs are available to withdraw again.' : 'Back in the queue.');
+        } catch (e: any) { setError(e?.response?.data?.message || 'Could not update.'); } finally { setBusyId(null); }
+    };
+
+    const openProof = async (p: Payout, which: 'proof' | 'story') => {
+        try {
+            const res = await collabs.post('/admin/payouts/proof-url', { payout_id: p._id, which });
+            window.open(res?.data?.data?.url, '_blank', 'noopener');
+        } catch (e: any) { setError(e?.response?.data?.message || 'Could not open the file.'); }
+    };
+
+    const resend = async (p: Payout) => {
+        if (!window.confirm(`Send the payment email to ${p.creator.name || p.creator.username} again?`)) return;
+        setBusyId(p._id);
+        try {
+            const res = await collabs.post('/admin/payouts/resend-email', { payout_id: p._id });
+            setNotice(res?.data?.message || 'Email sent.');
+        } catch (e: any) { setError(e?.response?.data?.message || 'Could not send the email.'); } finally { setBusyId(null); }
+    };
+
+    const createFor = async () => {
+        const id = creatorId.trim();
+        if (!/^[a-f0-9]{24}$/i.test(id)) return setError('Paste the creator id (24 characters, from their admin page URL).');
+        setError(null);
+        try {
+            const res = await collabs.post('/admin/payouts/create-for-creator', { creator_id: id });
+            setCreatorId('');
+            setFilter('requested');
+            reload(`Payout of ${pkr(res?.data?.data?.amount)} created. Add their payout details by asking them to save them on My Earnings, or pay from the details they sent.`);
+        } catch (e: any) { setError(e?.response?.data?.message || 'Could not create the payout.'); }
+    };
+
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-bold text-white">Payouts</h1>
+                    <p className="text-sm text-gray-400 mt-1">Creators request a payout once the brand approves their work. Pay it from the bank app, then mark it paid with the reference and receipt. The creator gets the payment email automatically.</p>
+                </div>
+                <RefreshButton onClick={() => setReloadKey(k => k + 1)} busy={loading} at={updatedAt} />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+                {FILTERS.map(f => {
+                    const n = f.key === 'requested' ? counts.requested : f.key === 'on_hold' ? counts.on_hold : 0;
+                    return (
+                        <button key={f.key} onClick={() => setFilter(f.key)}
+                            className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition ${filter === f.key ? 'bg-primary text-white' : 'bg-dark-800 text-gray-300 hover:bg-dark-700'}`}>
+                            {f.label}{n > 0 ? <span className={`ml-1.5 px-1.5 rounded text-white text-xs ${f.key === 'requested' ? 'bg-red-500/80' : 'bg-gray-500/80'}`}>{n}</span> : null}
+                        </button>
+                    );
+                })}
+                {!team && (
+                    <div className="ml-auto flex items-center gap-2">
+                        <input value={creatorId} onChange={e => setCreatorId(e.target.value)} placeholder="Creator id" className={`${input} w-56`} />
+                        <button onClick={createFor} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`} title="For creators who sent their details by email or WhatsApp">Create payout</button>
+                    </div>
+                )}
+            </div>
+
+            {notice && <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 rounded-lg px-4 py-3 text-sm">{notice}</div>}
+            {error && <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-lg px-4 py-3 text-sm">{error}</div>}
+
+            {loading && rows.length === 0 ? (
+                <div className="text-gray-400 py-10 text-center">Loading…</div>
+            ) : rows.length === 0 ? (
+                <div className="bg-dark-800 border border-dark-700 rounded-xl p-8 text-center text-gray-400 text-sm">
+                    {filter === 'requested' ? 'Nothing to pay right now.' : filter === 'on_hold' ? 'No payouts on hold.' : filter === 'paid' ? 'No payouts paid through the system yet.' : 'No payouts yet.'}
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    {rows.map(p => {
+                        const openPay = p.status === 'requested' || p.status === 'on_hold';
+                        return (
+                            <div key={p._id} className={`bg-dark-800 border rounded-xl p-4 space-y-3 ${p.status === 'requested' ? 'border-amber-500/40' : 'border-dark-700'}`}>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                                    <span className="text-xl font-bold text-white tabular-nums">{pkr(p.amount)}</span>
+                                    <a href={`/influencers/${p.creator._id}`} className="text-white font-semibold hover:text-primary">{p.creator.name || '—'}</a>
+                                    <span className="text-gray-500">@{p.creator.username}</span>
+                                    <span className={`px-2 py-0.5 rounded text-xs ${p.status === 'paid' ? 'bg-emerald-500/15 text-emerald-300' : p.status === 'requested' ? 'bg-amber-500/15 text-amber-300' : 'bg-gray-500/15 text-gray-300'}`}>
+                                        {p.status === 'requested' ? 'To pay' : p.status === 'on_hold' ? 'On hold' : p.status === 'paid' ? 'Paid' : 'Cancelled'}
+                                    </span>
+                                    <span className="ml-auto text-xs text-gray-500">Requested {formatDateTime(p.requested_at)}</span>
+                                </div>
+
+                                <ul className="text-sm text-gray-300 space-y-0.5">
+                                    {p.items.map(i => (
+                                        <li key={i.order_item} className="flex justify-between gap-3">
+                                            <span>{i.brand_name ? `${i.brand_name} · ` : ''}{i.title}{i.order && <a href={`/orders/${i.order}`} className="ml-2 text-xs text-primary hover:underline">order</a>}</span>
+                                            <span className="tabular-nums text-gray-400">{pkr(i.amount)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+
+                                <div className="flex flex-wrap items-center gap-2 text-sm bg-dark-900/60 rounded-lg px-3 py-2">
+                                    <span className="text-gray-400 text-xs">Pay to</span>
+                                    <span className="text-gray-100">{methodLine(p.method)}</span>
+                                    {p.method?.title_matches_profile === false && <span className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">Title doesn't match profile name: confirm with the creator</span>}
+                                    {revealed[p._id] && (
+                                        <span className="font-mono text-white bg-dark-700 rounded px-2 py-0.5 select-all">{revealed[p._id]}</span>
+                                    )}
+                                    {!team && openPay && p.method && !revealed[p._id] && (
+                                        <button onClick={() => reveal(p)} className="ml-auto text-xs text-primary hover:underline">Show full number</button>
+                                    )}
+                                    {revealed[p._id] && (
+                                        <button onClick={() => navigator.clipboard?.writeText(revealed[p._id])} className="ml-auto text-xs text-primary hover:underline">Copy</button>
+                                    )}
+                                </div>
+
+                                {p.note && <div className="text-xs text-gray-400">Note: {p.note}</div>}
+
+                                {p.status === 'paid' && (
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400">
+                                        <span>Paid {p.paid_at ? formatDateTime(p.paid_at) : ''}{p.paid_by?.name ? ` by ${p.paid_by.name}` : ''}</span>
+                                        {p.bank_ref && <span>Ref <span className="text-gray-200">{p.bank_ref}</span></span>}
+                                        <span>{p.paid_email_sent_at ? `Emailed ${formatDateTime(p.paid_email_sent_at)}` : 'Email not sent'}</span>
+                                        {!team && p.has_proof && <button onClick={() => openProof(p, 'proof')} className="text-primary hover:underline">View receipt</button>}
+                                        {!team && p.story_key && <button onClick={() => openProof(p, 'story')} className="text-primary hover:underline">View story image</button>}
+                                        {!team && <button disabled={busyId === p._id} onClick={() => resend(p)} className="text-primary hover:underline disabled:opacity-50">Resend email</button>}
+                                    </div>
+                                )}
+
+                                {!team && openPay && (
+                                    <div className="flex flex-wrap gap-2">
+                                        <button onClick={() => setOpen(open === p._id ? null : p._id)} className={`${btn} bg-primary hover:opacity-90 text-white`}>{open === p._id ? 'Close' : 'Mark paid'}</button>
+                                        {p.status === 'requested'
+                                            ? <button disabled={busyId === p._id} onClick={() => setStatus(p, 'on_hold')} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`}>Put on hold</button>
+                                            : <button disabled={busyId === p._id} onClick={() => setStatus(p, 'requested')} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`}>Back to queue</button>}
+                                        <button disabled={busyId === p._id} onClick={() => setStatus(p, 'cancelled')} className={`${btn} bg-dark-700 hover:bg-red-600 text-gray-100`}>Cancel</button>
+                                    </div>
+                                )}
+
+                                {!team && openPay && open === p._id && <MarkPaid p={p} onDone={(m) => reload(m)} />}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default AdminPayouts;

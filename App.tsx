@@ -31,6 +31,7 @@ const AdminCustomOffers = lazy(() => import('./src/components/AdminCustomOffers'
 const AdminCollabs = lazy(() => import('./src/components/AdminCollabs'));
 const AdminCollabDetail = lazy(() => import('./src/components/AdminCollabDetail'));
 const AdminReviews = lazy(() => import('./src/components/AdminReviews'));
+const AdminPayouts = lazy(() => import('./src/components/AdminPayouts'));
 const AdminTasks = lazy(() => import('./src/components/AdminTasks'));
 const CampaignsModeration = lazy(() => import('./src/components/CampaignsModeration'));
 const LoginPage = lazy(() => import('./src/components/LoginPage'));
@@ -82,6 +83,8 @@ const Main: React.FC = () => {
                         ? 'Collabs'
                         : pathname.startsWith('/reviews')
                         ? 'Reviews'
+                        : pathname.startsWith('/payouts')
+                        ? 'Payouts'
                         : pathname.startsWith('/tasks')
                           ? 'Tasks'
                           : pathname.startsWith('/campaigns')
@@ -130,6 +133,9 @@ const Main: React.FC = () => {
         break;
       case 'Reviews':
         navigate('/reviews');
+        break;
+      case 'Payouts':
+        navigate('/payouts');
         break;
       case 'Tasks':
         navigate('/tasks');
@@ -189,6 +195,7 @@ const Main: React.FC = () => {
                     <Route path="/collabs" element={<AdminCollabs />} />
                     <Route path="/collabs/:chatId" element={<AdminCollabDetail />} />
                     <Route path="/reviews" element={<AdminReviews />} />
+                    <Route path="/payouts" element={<AdminPayouts />} />
                     <Route path="/tasks" element={<AdminTasks />} />
                     <Route path="/campaigns" element={<CampaignsModeration />} />
                     <Route path="/leads" element={<Leads />} />

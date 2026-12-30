@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import collabs from '../config/collabs';
 import { useSelector } from 'react-redux';
 import { isTeamUser, teamScreensFor } from '../utils/role';
 
@@ -16,6 +17,7 @@ const navItems = [
   { name: 'Collabs', icon: 'M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z' },
   { name: 'Reviews', icon: 'M11.48 3.5a.56.56 0 011.04 0l2.12 5.11a.56.56 0 00.48.35l5.52.44c.5.04.7.66.32.99l-4.2 3.6a.56.56 0 00-.18.56l1.28 5.39a.56.56 0 01-.84.61l-4.73-2.89a.56.56 0 00-.58 0l-4.73 2.89a.56.56 0 01-.84-.61l1.28-5.39a.56.56 0 00-.18-.56l-4.2-3.6a.56.56 0 01.32-.99l5.52-.44a.56.56 0 00.48-.35l2.12-5.11z' },
   { name: 'Campaigns', icon: 'M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z' },
+  { name: 'Payouts', icon: 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z' },
   { name: 'Orders', icon: 'M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z' },
   // Hidden 2026-10-20 (Mudassir): page + route kept, just not in the menu.
   // { name: 'Custom Offers', icon: 'M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7' },
@@ -49,6 +51,16 @@ interface SidebarProps {
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, activeScreen, setActiveScreen }) => {
   const user = useSelector((state: any) => state.user);
   const items = isTeamUser(user) ? navItems.filter(i => teamScreensFor(user).includes(i.name)) : navItems;
+  // Payouts waiting to be paid (super admin only), refreshed every 2 minutes.
+  const [toPay, setToPay] = useState(0);
+  useEffect(() => {
+    if (isTeamUser(user)) return undefined;
+    let alive = true;
+    const load = () => collabs.post('/admin/payouts/count').then(r => { if (alive) setToPay(r?.data?.data?.requested || 0); }).catch(() => {});
+    load();
+    const t = window.setInterval(load, 120000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [user]);
   const sidebarClasses = `fixed inset-y-0 left-0 z-30 w-64 px-4 py-8 overflow-y-auto bg-dark-800 border-r border-dark-700 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'}`;
   
   return (
@@ -84,6 +96,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, activeScreen, setA
             >
               <NavIcon path={item.icon} />
               <span className="ml-3">{item.name}</span>
+              {item.name === 'Payouts' && toPay > 0 && (
+                <span className="ml-auto px-1.5 rounded bg-red-500/80 text-white text-xs" aria-label={`${toPay} to pay`}>{toPay}</span>
+              )}
             </a>
           ))}
         </nav>

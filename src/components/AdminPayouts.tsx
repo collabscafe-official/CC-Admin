@@ -12,6 +12,7 @@ import React, { useEffect, useState } from 'react';
 import collabs from '../config/collabs';
 import { formatDateTime, RefreshButton } from './AdminCollabs';
 import { isTeamUser } from '../utils/role';
+import { drawPayoutStory, firstNameOf, storyDate, storyMethodLabel } from '../utils/payoutStory';
 
 interface Method { type: string; type_label: string; account_title: string; bank_name: string; last4: string; title_matches_profile: boolean | null }
 interface Payout {
@@ -55,46 +56,83 @@ const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, o
     const [err, setErr] = useState<string | null>(null);
     const [preview, setPreview] = useState<{ to: string; subject: string; html: string } | null>(null);
 
+    // Auto story: drawn from name + method + paid-at, attached unless a story file is uploaded
+    // or "Attach story image" is unticked. Uploaded only when previewing or marking paid.
+    const [autoOn, setAutoOn] = useState(true);
+    const [auto, setAuto] = useState<{ blob: Blob; url: string; sig: string } | null>(null);
+    const [autoKey, setAutoKey] = useState<{ key: string; sig: string } | null>(null);
+    const firstName = firstNameOf(p.creator.name, p.creator.username);
+    const storySig = `${firstName}|${p.method?.type || ''}|${paidAt}`;
+    const withStory = !!story || autoOn;
+
+    useEffect(() => {
+        if (!autoOn || story) return;
+        let gone = false, url = '';
+        const d = new Date(paidAt);
+        drawPayoutStory({ firstName, method: storyMethodLabel(p.method?.type), date: storyDate(isNaN(d.getTime()) ? new Date() : d) })
+            .then(blob => { if (gone) return; url = URL.createObjectURL(blob); setAuto({ blob, url, sig: storySig }); })
+            .catch(() => { if (!gone) setAuto(null); });
+        return () => { gone = true; if (url) URL.revokeObjectURL(url); };
+    }, [storySig, autoOn, story]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const sendFile = async (file: Blob, name: string) => {
+        const form = new FormData();
+        form.append('proof', file, name);
+        const res = await collabs.post('/admin/payouts/upload-proof', form);
+        return String(res?.data?.data?.key || '');
+    };
+
     const upload = async (which: 'proof' | 'story', file?: File | null) => {
         if (!file) return;
         setErr(null);
         if (file.size > 10 * 1024 * 1024) return setErr('File is larger than 10 MB.');
         setUploading(which);
         try {
-            const form = new FormData();
-            form.append('proof', file);
-            const res = await collabs.post('/admin/payouts/upload-proof', form);
-            const v = { key: res?.data?.data?.key || '', name: file.name };
+            const v = { key: await sendFile(file, file.name), name: file.name };
             which === 'proof' ? setProof(v) : setStory(v);
         } catch (e: any) {
             setErr(e?.response?.data?.message || 'Upload failed.');
         } finally { setUploading(null); }
     };
 
-    const body = () => ({
+    // Story key for the email: the uploaded file, else the auto image (uploaded once per version).
+    const storyKey = async () => {
+        if (story) return story.key;
+        if (!autoOn) return '';
+        if (!auto || auto.sig !== storySig) throw new Error('The story image is still being drawn. Try again in a second.');
+        if (autoKey?.sig === storySig) return autoKey.key;
+        setUploading('story');
+        try {
+            const key = await sendFile(auto.blob, `collabscafe-story-${firstName.toLowerCase()}.png`);
+            setAutoKey({ key, sig: storySig });
+            return key;
+        } finally { setUploading(null); }
+    };
+
+    const body = (sk: string) => ({
         payout_id: p._id, bank_ref: ref.trim(), paid_at: new Date(paidAt).toISOString(),
-        proof_key: proof?.key, story_key: story?.key || '', extra_line: extra.trim(), has_story: !!story,
+        proof_key: proof?.key, story_key: sk, extra_line: extra.trim(), has_story: !!sk,
     });
 
     const doPreview = async () => {
         setErr(null);
         try {
-            const res = await collabs.post('/admin/payouts/preview-email', body());
+            const res = await collabs.post('/admin/payouts/preview-email', body(await storyKey()));
             setPreview(res?.data?.data || null);
-        } catch (e: any) { setErr(e?.response?.data?.message || 'Could not build the preview.'); }
+        } catch (e: any) { setErr(e?.response?.data?.message || e?.message || 'Could not build the preview.'); }
     };
 
     const submit = async () => {
         setErr(null);
         if (!ref.trim()) return setErr('Enter the bank reference.');
         if (!proof?.key) return setErr('Upload the transfer receipt.');
-        if (!window.confirm(`Mark ${pkr(p.amount)} to ${p.creator.name || p.creator.username} as paid and email them the receipt?`)) return;
+        if (!window.confirm(`Mark ${pkr(p.amount)} to ${p.creator.name || p.creator.username} as paid and email them the receipt${withStory ? ' and story image' : ''}?`)) return;
         setBusy(true);
         try {
-            const res = await collabs.post('/admin/payouts/mark-paid', body());
+            const res = await collabs.post('/admin/payouts/mark-paid', body(await storyKey()));
             onDone(res?.data?.message || 'Marked paid.');
         } catch (e: any) {
-            setErr(e?.response?.data?.message || 'Could not mark it paid.');
+            setErr(e?.response?.data?.message || e?.message || 'Could not mark it paid.');
         } finally { setBusy(false); }
     };
 
@@ -111,10 +149,24 @@ const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, o
                     <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => upload('proof', e.target.files?.[0])} className="text-sm text-gray-300" />
                     <span className="text-gray-500">{uploading === 'proof' ? 'Uploading…' : proof ? `✓ ${proof.name}` : ''}</span>
                 </label>
-                <label className="flex flex-col gap-1 text-xs text-gray-400">Story image (optional)
-                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => upload('story', e.target.files?.[0])} className="text-sm text-gray-300" />
-                    <span className="text-gray-500">{uploading === 'story' ? 'Uploading…' : story ? `✓ ${story.name}` : 'Without it, the email still asks them to tag @collabscafe.'}</span>
-                </label>
+                <div className="flex flex-col gap-1 text-xs text-gray-400">Story image
+                    <label className="flex items-center gap-2 text-sm text-gray-300">
+                        <input type="checkbox" checked={autoOn || !!story} disabled={!!story} onChange={e => { setAutoOn(e.target.checked); setPreview(null); }} />
+                        Attach story image
+                    </label>
+                    {story ? (
+                        <span className="text-gray-500">✓ {story.name} <button type="button" onClick={() => { setStory(null); setPreview(null); }} className="underline">use the automatic one</button></span>
+                    ) : autoOn ? (
+                        <div className="flex items-start gap-3">
+                            {auto?.url && <a href={auto.url} target="_blank" rel="noreferrer"><img src={auto.url} alt="Story image" className="w-16 rounded border border-dark-700 bg-white" /></a>}
+                            <span className="text-gray-500">{uploading === 'story' ? 'Uploading…' : 'Made from their first name, payout method and the paid-at time. Amount and brand stay blurred.'}
+                                <label className="block mt-1 underline cursor-pointer">Use my own image instead
+                                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => { upload('story', e.target.files?.[0]); setPreview(null); }} className="hidden" />
+                                </label>
+                            </span>
+                        </div>
+                    ) : <span className="text-gray-500">No story attached. The email still asks them to tag @collabscafe.</span>}
+                </div>
             </div>
             <label className="flex flex-col gap-1 text-xs text-gray-400">Line from the brand (optional, goes before the thank-you)
                 <input value={extra} onChange={e => setExtra(e.target.value)} placeholder="e.g. Gymspot loved your reel and said they'd love to work with you again." className={input} />
@@ -126,7 +178,7 @@ const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, o
             </div>
             {preview && (
                 <div className="space-y-1">
-                    <div className="text-xs text-gray-400">To {preview.to} · <span className="text-gray-200">{preview.subject}</span> · Attachments: receipt{story ? ', story image' : ''}</div>
+                    <div className="text-xs text-gray-400">To {preview.to} · <span className="text-gray-200">{preview.subject}</span> · Attachments: receipt{withStory ? ', story image' : ''}</div>
                     <iframe title="Email preview" srcDoc={preview.html} sandbox="" className="w-full h-[520px] rounded-lg bg-white" />
                 </div>
             )}

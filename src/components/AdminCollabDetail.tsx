@@ -13,7 +13,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import collabs from '../config/collabs';
 import { ChatHistoryViewer } from './AdminOrderDetail';
-import { STAGE_STYLES, formatPKR, formatDateTime } from './AdminCollabs';
+import { STAGE_STYLES, formatPKR, formatDateTime, RefreshButton } from './AdminCollabs';
 import { isTeamUser } from '../utils/role';
 
 interface Party { _id: string; name?: string; username?: string; email?: string; profile_image?: string; city?: string; country?: string; min_budget?: number | null }
@@ -58,6 +58,7 @@ const AdminCollabDetail: React.FC = () => {
     const [error, setError] = useState<string | null>(null);
 
     const [reloadKey, setReloadKey] = useState(0);
+    const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -65,7 +66,7 @@ const AdminCollabDetail: React.FC = () => {
             setLoading(true);
             try {
                 const res = await collabs.post('/admin/collabs/get', { chat_id: chatId });
-                if (!cancelled) setD(res?.data?.data || null);
+                if (!cancelled) { setD(res?.data?.data || null); setUpdatedAt(new Date()); }
             } catch (err: any) {
                 if (!cancelled) setError(err?.response?.data?.message || 'Failed to load collab.');
             } finally {
@@ -75,7 +76,8 @@ const AdminCollabDetail: React.FC = () => {
         return () => { cancelled = true; };
     }, [chatId, reloadKey]);
 
-    if (loading) return <div className="text-gray-400 py-10 text-center">Loading…</div>;
+    // Only the first load blanks the page; Refresh keeps it on screen.
+    if (loading && !d) return <div className="text-gray-400 py-10 text-center">Loading…</div>;
     if (error || !d) return (
         <div className="space-y-3">
             <button onClick={() => navigate('/collabs')} className="text-sm text-gray-400 hover:text-white">← All collabs</button>
@@ -92,7 +94,10 @@ const AdminCollabDetail: React.FC = () => {
 
     return (
         <div className="space-y-5">
-            <button onClick={() => navigate('/collabs')} className="text-sm text-gray-400 hover:text-white">← All collabs</button>
+            <div className="flex items-center justify-between gap-3">
+                <button onClick={() => navigate('/collabs')} className="text-sm text-gray-400 hover:text-white">← All collabs</button>
+                <RefreshButton onClick={() => setReloadKey(k => k + 1)} busy={loading} at={updatedAt} />
+            </div>
 
             {/* Header */}
             <div className="bg-dark-800 border border-dark-700 rounded-xl p-5 flex flex-wrap items-center gap-6">
@@ -134,7 +139,7 @@ const AdminCollabDetail: React.FC = () => {
                 </div>
 
                 {/* Chat */}
-                <ChatHistoryViewer chatId={d.chat_id} brand={brandForChat as any} creator={creatorForChat as any} />
+                <ChatHistoryViewer key={`${d.chat_id}-${reloadKey}`} chatId={d.chat_id} brand={brandForChat as any} creator={creatorForChat as any} />
 
                 {/* Offers + money */}
                 <div className="space-y-4">

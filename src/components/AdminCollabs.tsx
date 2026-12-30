@@ -51,6 +51,26 @@ export function formatDateTime(s?: string) {
     try { return new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return '—'; }
 }
 
+// Refresh: the Collabs pages are not live, so new messages and offers need a
+// reload. Spins while loading and shows when the data was last fetched.
+export const RefreshButton: React.FC<{ onClick: () => void; busy?: boolean; at?: Date | null }> = ({ onClick, busy, at }) => (
+    <div className="flex items-center gap-2">
+        {at && <span className="text-xs text-gray-500">Updated {at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>}
+        <button
+            type="button"
+            onClick={onClick}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold bg-dark-800 border border-dark-700 text-gray-200 hover:bg-dark-700 disabled:opacity-60 transition"
+        >
+            <svg className={busy ? 'animate-spin' : ''} width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            {busy ? 'Refreshing…' : 'Refresh'}
+        </button>
+    </div>
+);
+
 const Avatar: React.FC<{ p: Party | null }> = ({ p }) => (
     p?.profile_image
         ? <img src={p.profile_image} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
@@ -68,6 +88,8 @@ const AdminCollabs: React.FC = () => {
     const [debouncedQ, setDebouncedQ] = useState('');
     const [page, setPage] = useState(1);
     const [total, setTotal] = useState(0);
+    const [reloadKey, setReloadKey] = useState(0);
+    const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
     const LIMIT = 25;
 
     useEffect(() => {
@@ -88,6 +110,7 @@ const AdminCollabs: React.FC = () => {
                 setRows(res?.data?.data?.collabs || []);
                 setCounts(res?.data?.data?.counts || {});
                 setTotal(res?.data?.data?.pagination?.total_count || 0);
+                setUpdatedAt(new Date());
             } catch (err: any) {
                 if (!cancelled) setError(err?.response?.data?.message || 'Failed to load collabs.');
             } finally {
@@ -95,15 +118,18 @@ const AdminCollabs: React.FC = () => {
             }
         })();
         return () => { cancelled = true; };
-    }, [page, stage, debouncedQ]);
+    }, [page, stage, debouncedQ, reloadKey]);
 
     const pages = Math.max(1, Math.ceil(total / LIMIT));
 
     return (
         <div className="space-y-5">
-            <div>
-                <h1 className="text-2xl font-bold text-white">Collabs</h1>
-                <p className="text-sm text-gray-400 mt-1">Direct Message conversations: who messaged whom, every offer, and where each deal stands.</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-bold text-white">Collabs</h1>
+                    <p className="text-sm text-gray-400 mt-1">Direct Message conversations: who messaged whom, every offer, and where each deal stands.</p>
+                </div>
+                <RefreshButton onClick={() => setReloadKey(k => k + 1)} busy={loading} at={updatedAt} />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

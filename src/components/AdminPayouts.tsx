@@ -5,7 +5,8 @@
 // the @collabscafe story ask (story image optional).
 //
 // Data: POST /admin/payouts/{list,count,reveal,set-status,create-for-creator,upload-proof,
-// proof-url,preview-email,mark-paid,resend-email}. Only PAYOUT_PAYER_EMAILS (Mudassir) can act;
+// proof-url,preview-email,mark-paid,resend-email,save-method}. Shown inside Finance > Payouts
+// (31 Dec 2026); /payouts redirects there. Only PAYOUT_PAYER_EMAILS (Mudassir) can act;
 // everyone else sees the queue read-only.
 
 import React, { useEffect, useState } from 'react';
@@ -44,6 +45,48 @@ const methodLine = (m?: Method) => !m ? 'No payout details yet' : `${m.type === 
 const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const btn = 'px-3 py-2 rounded-lg text-sm font-semibold disabled:opacity-50';
 const input = 'bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-primary';
+
+// Payout details a creator sent by email/WhatsApp. Saved encrypted on the backend, exactly like
+// the creator's own form, and copied to their open payouts.
+const MethodForm: React.FC<{ p: Payout; onDone: (msg: string) => void; onCancel: () => void }> = ({ p, onDone, onCancel }) => {
+    const [type, setType] = useState<'easypaisa' | 'jazzcash' | 'bank'>('easypaisa');
+    const [bank, setBank] = useState('');
+    const [title, setTitle] = useState('');
+    const [number, setNumber] = useState('');
+    const [iban, setIban] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+    const save = async () => {
+        setErr(null); setBusy(true);
+        try {
+            const res = await collabs.post('/admin/payouts/save-method', {
+                creator_id: p.creator._id, type, bank_name: bank.trim(), account_title: title.trim(), account_number: number.trim(), iban: iban.trim(),
+            });
+            onDone(res?.data?.message || 'Payout details saved.');
+        } catch (e: any) { setErr(e?.response?.data?.message || 'Could not save the details.'); } finally { setBusy(false); }
+    };
+    return (
+        <div className="bg-dark-900/60 border border-dark-700 rounded-lg p-3 space-y-3">
+            <div className="text-xs text-gray-400">Payout details {p.creator.name || p.creator.username} sent us. This replaces what is saved on their account.</div>
+            <div className="flex flex-wrap gap-2">
+                {([['easypaisa', 'Easypaisa'], ['jazzcash', 'JazzCash'], ['bank', 'Bank account']] as const).map(([k, l]) => (
+                    <button key={k} type="button" onClick={() => setType(k)} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${type === k ? 'bg-primary text-white' : 'bg-dark-800 text-gray-300 hover:bg-dark-700'}`}>{l}</button>
+                ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+                {type === 'bank' && <label className="flex flex-col gap-1 text-xs text-gray-400">Bank<input value={bank} onChange={e => setBank(e.target.value)} placeholder="e.g. Meezan Bank" className={input} /></label>}
+                <label className="flex flex-col gap-1 text-xs text-gray-400">Account title<input value={title} onChange={e => setTitle(e.target.value)} placeholder="As the bank or wallet shows it" className={input} /></label>
+                <label className="flex flex-col gap-1 text-xs text-gray-400">{type === 'bank' ? 'Account number' : 'Mobile account number'}<input value={number} onChange={e => setNumber(e.target.value)} inputMode={type === 'bank' ? 'text' : 'numeric'} placeholder={type === 'bank' ? '' : '03XXXXXXXXX'} className={input} /></label>
+                {type === 'bank' && <label className="flex flex-col gap-1 text-xs text-gray-400">IBAN<input value={iban} onChange={e => setIban(e.target.value)} placeholder="PK.." className={input} /></label>}
+            </div>
+            {err && <div className="text-red-300 text-sm">{err}</div>}
+            <div className="flex flex-wrap gap-2">
+                <button onClick={save} disabled={busy} className={`${btn} bg-primary hover:opacity-90 text-white`}>{busy ? 'Saving…' : 'Save payout details'}</button>
+                <button onClick={onCancel} disabled={busy} className={`${btn} bg-dark-700 hover:bg-dark-600 text-gray-100`}>Cancel</button>
+            </div>
+        </div>
+    );
+};
 
 const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, onDone }) => {
     const [ref, setRef] = useState('');
@@ -186,7 +229,7 @@ const MarkPaid: React.FC<{ p: Payout; onDone: (msg: string) => void }> = ({ p, o
     );
 };
 
-const AdminPayouts: React.FC = () => {
+const AdminPayouts: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
     const team = isTeamUser();
     const [canPay, setCanPay] = useState(false);   // server: PAYOUT_PAYER_EMAILS (Mudassir only)
     const locked = team || !canPay;
@@ -202,6 +245,7 @@ const AdminPayouts: React.FC = () => {
     const [revealed, setRevealed] = useState<Record<string, { account_number: string; iban: string }>>({});
     const [busyId, setBusyId] = useState<string | null>(null);
     const [creatorId, setCreatorId] = useState('');
+    const [editing, setEditing] = useState<string | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -224,7 +268,7 @@ const AdminPayouts: React.FC = () => {
         return () => { cancelled = true; };
     }, [filter, reloadKey]);
 
-    const reload = (msg?: string) => { if (msg) setNotice(msg); setOpen(null); setReloadKey(k => k + 1); };
+    const reload = (msg?: string) => { if (msg) setNotice(msg); setOpen(null); setEditing(null); setRevealed({}); setReloadKey(k => k + 1); };
 
     const reveal = async (p: Payout) => {
         setError(null);
@@ -268,7 +312,7 @@ const AdminPayouts: React.FC = () => {
             const res = await collabs.post('/admin/payouts/create-for-creator', { creator_id: id });
             setCreatorId('');
             setFilter('requested');
-            reload(`Payout of ${pkr(res?.data?.data?.amount)} created. Add their payout details by asking them to save them on My Earnings, or pay from the details they sent.`);
+            reload(`Payout of ${pkr(res?.data?.data?.amount)} created. If they sent their details by email or WhatsApp, use "Add payout details" on it.`);
         } catch (e: any) { setError(e?.response?.data?.message || 'Could not create the payout.'); }
     };
 
@@ -276,8 +320,8 @@ const AdminPayouts: React.FC = () => {
         <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold text-white">Payouts</h1>
-                    <p className="text-sm text-gray-400 mt-1">Creators request a payout once the brand approves their work. Pay it from the bank app, then mark it paid with the reference and receipt. The creator gets the payment email automatically.</p>
+                    {!embedded && <h1 className="text-2xl font-bold text-white">Payouts</h1>}
+                    <p className={`text-sm text-gray-400 ${embedded ? '' : 'mt-1'}`}>Creators request a payout once the brand approves their work. Pay it from the bank app, then mark it paid with the reference and receipt. The creator gets the payment email automatically.</p>
                 </div>
                 <RefreshButton onClick={() => setReloadKey(k => k + 1)} busy={loading} at={updatedAt} />
             </div>
@@ -338,10 +382,14 @@ const AdminPayouts: React.FC = () => {
                                     <span className="text-gray-400 text-xs">Pay to</span>
                                     <span className="text-gray-100">{methodLine(p.method)}</span>
                                     {p.method?.title_matches_profile === false && <span className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">Title doesn't match profile name: confirm with the creator</span>}
-                                    {!locked && openPay && p.method && !revealed[p._id] && (
-                                        <button onClick={() => reveal(p)} className="ml-auto text-xs text-primary hover:underline">Show full details</button>
+                                    {!locked && openPay && (
+                                        <span className="ml-auto flex gap-3">
+                                            {p.method && !revealed[p._id] && <button onClick={() => reveal(p)} className="text-xs text-primary hover:underline">Show full details</button>}
+                                            <button onClick={() => setEditing(editing === p._id ? null : p._id)} className="text-xs text-primary hover:underline">{p.method ? 'Change details' : 'Add payout details'}</button>
+                                        </span>
                                     )}
                                 </div>
+                                {!locked && openPay && editing === p._id && <MethodForm p={p} onDone={(m) => reload(m)} onCancel={() => setEditing(null)} />}
                                 {revealed[p._id] && (
                                     <div className="grid gap-2 sm:grid-cols-2 text-sm">
                                         {[

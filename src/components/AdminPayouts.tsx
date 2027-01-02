@@ -15,7 +15,7 @@ import { formatDateTime, RefreshButton } from './AdminCollabs';
 import { isTeamUser } from '../utils/role';
 import { drawPayoutStory, firstNameOf, storyDate, storyMethodLabel } from '../utils/payoutStory';
 
-interface Method { type: string; type_label: string; account_title: string; bank_name: string; last4: string; title_matches_profile: boolean | null }
+interface Method { type: string; type_label: string; account_title: string; bank_name: string; last4: string; title_matches_profile: boolean | null; iban_bank?: string; bank_mismatch?: boolean }
 interface Payout {
     _id: string;
     creator: { _id: string; name: string; username: string };
@@ -242,7 +242,7 @@ const AdminPayouts: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
     const [reloadKey, setReloadKey] = useState(0);
     const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
     const [open, setOpen] = useState<string | null>(null);
-    const [revealed, setRevealed] = useState<Record<string, { account_number: string; iban: string }>>({});
+    const [revealed, setRevealed] = useState<Record<string, { account_number: string; iban: string; iban_bank: string; bank_mismatch: boolean }>>({});
     const [busyId, setBusyId] = useState<string | null>(null);
     const [creatorId, setCreatorId] = useState('');
     const [editing, setEditing] = useState<string | null>(null);
@@ -274,7 +274,7 @@ const AdminPayouts: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
         setError(null);
         try {
             const res = await collabs.post('/admin/payouts/reveal', { payout_id: p._id });
-            setRevealed(r => ({ ...r, [p._id]: { account_number: res?.data?.data?.account_number || '', iban: res?.data?.data?.iban || '' } }));
+            setRevealed(r => ({ ...r, [p._id]: { account_number: res?.data?.data?.account_number || '', iban: res?.data?.data?.iban || '', iban_bank: res?.data?.data?.iban_bank || '', bank_mismatch: !!res?.data?.data?.bank_mismatch } }));
         } catch (e: any) { setError(e?.response?.data?.message || 'Could not show the account number.'); }
     };
 
@@ -382,6 +382,7 @@ const AdminPayouts: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
                                     <span className="text-gray-400 text-xs">Pay to</span>
                                     <span className="text-gray-100">{methodLine(p.method)}</span>
                                     {p.method?.title_matches_profile === false && <span className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">Title doesn't match profile name: confirm with the creator</span>}
+                                    {(p.method?.bank_mismatch || revealed[p._id]?.bank_mismatch) && <span className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">IBAN is {p.method?.iban_bank || revealed[p._id]?.iban_bank}, not {p.method?.bank_name}: send to the IBAN's bank or confirm with the creator</span>}
                                     {!locked && openPay && (
                                         <span className="ml-auto flex gap-3">
                                             {p.method && !revealed[p._id] && <button onClick={() => reveal(p)} className="text-xs text-primary hover:underline">Show full details</button>}
@@ -395,6 +396,7 @@ const AdminPayouts: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
                                         {[
                                             { label: p.method?.type === 'bank' ? 'Account no' : 'Mobile account no', value: revealed[p._id].account_number },
                                             ...(revealed[p._id].iban ? [{ label: 'IBAN', value: revealed[p._id].iban }] : []),
+                                            ...(revealed[p._id].iban_bank ? [{ label: 'Bank (from IBAN)', value: revealed[p._id].iban_bank }] : []),
                                         ].map(f => (
                                             <div key={f.label} className="flex items-center gap-2 bg-dark-900/60 rounded-lg px-3 py-2">
                                                 <span className="text-gray-400 text-xs w-28 shrink-0">{f.label}</span>
